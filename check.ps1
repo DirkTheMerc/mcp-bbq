@@ -34,6 +34,10 @@ function Invoke-Hook([string]$session,[string]$prompt,[string]$source='') {
     if ($null -eq $r -or $r.systemMessage) {throw "Hook failed $event"}
     return [string]$r.hookSpecificOutput.additionalContext
 }
+function Get-Offer([string]$session,[string]$note) {
+    if ($note -notmatch 'Offer: ([0-9a-f]{32})$') {throw 'Missing offer token'}
+    return Invoke-Tool get_offer @{session=$session;offer=$Matches[1]}
+}
 function Confirm-Check([bool]$ok,[string]$name) {
     if (!$ok) {throw "FAIL $name"}
     Write-Host "PASS $name"
@@ -46,12 +50,14 @@ $digest = (Get-FileHash $legacy).Hash
 $null = Invoke-Hook original '' startup
 $note = Invoke-Hook original 'BBQ: #42 – idea with exact spacing  and π'
 $list = Invoke-Tool list_reminders @{}
+$first = Get-Offer original $note
 $item = $list.items | Where-Object id -ne $oldId
-Confirm-Check ($list.items.Count -eq 2 -and $item.text -ceq '#42 – idea with exact spacing  and π' -and $note.Contains($oldId) -and !$note.Contains($item.id)) 'migration, capture and origin suppression'
+Confirm-Check ($list.items.Count -eq 2 -and $item.text -ceq '#42 – idea with exact spacing  and π' -and $first.total -eq 1 -and $first.items[0].id -eq $oldId) 'migration, capture and origin suppression'
 Confirm-Check ((Invoke-Hook original 'next') -eq '') 'no repeat'
 $null = Invoke-Hook other '' startup
 $note = Invoke-Hook other 'hello'
-Confirm-Check ($note.Contains($item.id) -and !$note.Contains('#42') -and !$note.Contains('Legacy topic')) 'only IDs and trusted instructions in new chat'
+$page = Get-Offer other $note
+Confirm-Check ($page.items.id -contains $item.id -and !$note.Contains($item.id) -and !$note.Contains('#42') -and !$note.Contains('Legacy topic')) 'only opaque list reference and trusted instructions in new chat'
 function Confirm-Opening([string]$note,[string]$first) {
     $lead = $note.IndexOf('Pause the original request')
     $question = $note.IndexOf("What would you like to do?`n1. **$first**")
@@ -63,16 +69,16 @@ Confirm-Opening $note 'Discuss now'
 $null = Invoke-Hook creative '' startup
 $creative = Invoke-Hook creative 'Write a song about two travelers.'
 Confirm-Opening $creative 'Discuss now'
-Confirm-Check (!(Invoke-Hook creative 'Write a second verse.').Contains($item.id)) 'creative follow-up does not repeat the offer'
+Confirm-Check (!(Invoke-Hook creative 'Write a second verse.').Contains('Offer:')) 'creative follow-up does not repeat the offer'
 $note = Invoke-Hook returning 'continue'
-Confirm-Check ($note.Contains($item.id) -and !$note.Contains('**Discuss now**')) 'two-hour return'
+Confirm-Check ((Get-Offer returning $note).items.id -contains $item.id -and !$note.Contains('**Discuss now**')) 'two-hour return'
 Confirm-Opening $note 'Start a new chat'
 $null = Invoke-Hook other 'silence notifications in this session'
 $null = Invoke-Tool mute_session @{session='other';muted=$true}
 $time = [DateTime]::UtcNow.AddHours(5).ToString('o')
 $scheduled = Invoke-Tool update_reminder @{id=$item.id;revision=$item.revision;action='snooze';until=$time}
 $null = Invoke-Hook later '' startup
-Confirm-Check (!(Invoke-Hook later 'hello').Contains($item.id)) 'five-hour postponement'
+Confirm-Check ((Get-Offer later (Invoke-Hook later 'hello')).items.id -notcontains $item.id) 'five-hour postponement'
 $null = Invoke-Tool update_reminder @{id=$item.id;revision=$item.revision;action='dismiss'} -expectError
 $used = Invoke-Tool update_reminder @{id=$item.id;revision=$scheduled.revision;action='accept';session='other'}
 $null = Invoke-Tool update_reminder @{id=$item.id;revision=$used.revision;action='recall'}
@@ -87,19 +93,19 @@ $null = Invoke-Tool save_reminder @{text='bad time';until='2035-05-01T12:00'} -e
 $due = Invoke-Tool save_reminder @{text='Revisit this idea';context='Related notes';until=[DateTime]::UtcNow.AddSeconds(3).ToString('o')}
 Start-Sleep -Seconds 4
 Confirm-Check ((Invoke-Hook other 'hello') -eq '' -and (Invoke-Tool get_reminder @{id=$due.id}).context -eq 'Related notes') 'muted chat permits explicit retrieval'
-Confirm-Check ((Invoke-Hook later 'hello').Contains($due.id) -and !(Invoke-Hook later 'again').Contains($due.id)) 'timed reminder mid-conversation exactly once'
+Confirm-Check ((Get-Offer later (Invoke-Hook later 'hello')).items.id -contains $due.id -and !(Invoke-Hook later 'again').Contains('Offer:')) 'timed reminder mid-conversation exactly once'
 $null = Invoke-Hook later 'For example, someone might say "stop reminders until tomorrow".'
 Confirm-Check (!(Invoke-Tool get_reminder_pause @{}).paused) 'quoted example does not pause'
 $null = Invoke-Hook later 'Stop reminders until tomorrow!'
 $state = Invoke-Tool get_reminder_pause @{}
 Confirm-Check ($state.paused -and ([datetimeoffset]$state.until).LocalDateTime -eq [datetime]::Today.AddDays(1)) 'hook pause persists across processes until local midnight'
 $null = Invoke-Hook quiet '' startup
-Confirm-Check (!(Invoke-Hook quiet 'hello').Contains('IDs:')) 'new chat respects quiet time'
+Confirm-Check (!(Invoke-Hook quiet 'hello').Contains('Offer:')) 'new chat respects quiet time'
 $during = Invoke-Tool list_reminders @{}
 Confirm-Check (($during.items.id -contains $due.id) -and (Invoke-Tool get_reminder_pause @{}).paused) 'manual lookup while paused preserves quiet time'
 $null = Invoke-Tool set_reminder_pause @{action='resume'}
 $null = Invoke-Hook awake '' startup
-Confirm-Check ((Invoke-Hook awake 'hello').Contains($due.id)) 'early MCP resume restores automatic offers'
+Confirm-Check ((Get-Offer awake (Invoke-Hook awake 'hello')).items.id -contains $due.id) 'early MCP resume restores automatic offers'
 $pause = Invoke-Tool set_reminder_pause @{action='until_tomorrow'}
 Confirm-Check ($pause.paused -and ([datetimeoffset]$pause.until).LocalDateTime -eq [datetime]::Today.AddDays(1)) 'MCP tomorrow means local midnight'
 $null = Invoke-Tool set_reminder_pause @{action='until';until='2020-01-01T00:00:00Z'} -expectError
@@ -108,6 +114,18 @@ Confirm-Check ((Invoke-Tool get_reminder_pause @{}).paused) 'bad parameters cann
 $null = Invoke-Hook awake 'Resume reminders'
 Confirm-Check (!(Invoke-Tool get_reminder_pause @{}).paused) 'early resume from the hook'
 Confirm-Check ((Get-FileHash $legacy).Hash -eq $digest) 'legacy file unchanged'
+$null = Invoke-Hook group '' startup
+$offer = Get-Offer group (Invoke-Hook group 'Hello')
+$reply = Invoke-Hook group 'not right now'
+Confirm-Check ($reply.Contains('snooze_offer') -and $reply.Contains($offer.offer) -and ((Invoke-Tool get_reminder @{id=$due.id}).revision -eq $due.revision)) 'decision guidance alone changes no item'
+$new = Invoke-Tool save_reminder @{text='Added after the list'}
+$begin = [datetime]::UtcNow
+$end = Invoke-Tool snooze_offer @{session='group';offer=$offer.offer}
+$applied = Invoke-Tool get_reminder @{id=$due.id}
+Confirm-Check ($end.until -ge $begin.AddHours(2) -and $end.until -le [datetime]::UtcNow.AddHours(2) -and $applied.until -eq $end.until -and (Invoke-Tool get_reminder @{id=$oldId}).until -eq $end.until -and $null -eq (Invoke-Tool get_reminder @{id=$new.id}).until) 'one MCP snooze gives the whole original list a shared two-hour deadline'
+$null = Invoke-Tool snooze_offer @{session='group';offer=$offer.offer} -expectError
+$null = Invoke-Tool get_offer @{session='group';offer=$offer.offer} -expectError
+Confirm-Check ((Invoke-Tool get_reminder @{id=$due.id}).revision -eq $applied.revision) 'no replay'
 $test = "$stage\Checks.exe"
 $files = @(Get-ChildItem -LiteralPath "$PSScriptRoot\src" -Filter '*.cs' | ForEach-Object FullName)
 & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /noconfig /nologo /target:exe /main:Checks /platform:x64 /codepage:65001 /r:System.dll /r:System.Core.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/out:$test" $files "$PSScriptRoot\tests\Checks.cs"

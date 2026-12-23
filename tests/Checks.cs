@@ -19,6 +19,109 @@ class Checks {
             {"session_id",session},{"hook_event_name",name},{"source","startup"},{"prompt",prompt}
         }, () => now));
     }
+    static string Token(string hook, string prefix="Offer: ") {
+        var match = System.Text.RegularExpressions.Regex.Match(hook,prefix+"([0-9a-f]{32})");
+        if (!match.Success) throw new Exception("Missing " + prefix);
+        return match.Groups[1].Value;
+    }
+    static string[] Members(string session, string hook) {
+        var token = Token(hook);
+        return Store.Run(box=>box.ReadOffer(session,token,0,200).Select(x=>x.id).ToArray());
+    }
+    sealed class Topic {
+        public string id { get; set; }
+        public string text { get; set; }
+    }
+    sealed class Page {
+        public int total { get; set; }
+        public int? nextOffset { get; set; }
+        public Topic[] items { get; set; }
+    }
+    static Page Read(string session,string offer,int offset,bool manual=false) {
+        var fields = new Map {{"offset",offset}};
+        if (!manual) { fields.Add("session",session); fields.Add("offer",offer); }
+        string json = Mcp.Reply(Store.Json.Serialize(new {jsonrpc="2.0",id=1,method="tools/call",
+            @params=new {name=manual ? "list_reminders" : "get_offer",arguments=fields}}));
+        var result = (Map)Store.Json.DeserializeObject(json);
+        var response = (Map)result["result"];
+        if ((bool)response["isError"]) return null;
+        var content = (Map)((object[])response["content"])[0];
+        return Store.Json.Deserialize<Page>((string)content["text"]);
+    }
+    static void Groups() {
+        const string submit = "UserPromptSubmit";
+        long m = TimeSpan.TicksPerMinute, now = DateTime.UtcNow.Ticks;
+        Store.Run(box=>box.db.Exec("UPDATE items SET status='dismissed'"));
+        At("SessionStart","clock",now);
+        At(submit,"clock",now);
+        var added = At(submit,"clock",now+49*m,"BBQ: One new idea");
+        var idle = At(submit,"clock",now+120*m);
+        Check(!added.Contains("Offer:") && Members("clock",idle).Length==1,
+            "direct save at minute 49 leaves 71 minutes on the idle clock");
+        At("SessionStart","natural",now);
+        At(submit,"natural",now);
+        var hint = At(submit,"natural",now+49*m,"Let's talk about that later");
+        Store.Run(box=>box.SaveDetails("Natural capture","natural",null,null,Token(hint,"turn only: ")));
+        Check(Members("natural",At(submit,"natural",now+120*m)).Length==2,
+            "conversational save with current token preserves idle clock");
+        At("SessionStart","active",now);
+        At(submit,"active",now);
+        var old = At(submit,"active",now+49*m,"Let's talk about this later");
+        At(submit,"active",now+50*m,"Ordinary follow up");
+        Store.Run(box=>box.SaveDetails("Late save","active",null,null,Token(old,"turn only: ")));
+        Check(!At(submit,"active",now+120*m).Contains("Offer:"),
+            "ordinary activity resets idle clock and a late save cannot rewind it");
+
+        Store.Run(box=>box.db.Exec("UPDATE items SET created=? WHERE status='pending'",now-m));
+        Store.Run(box=>Enumerable.Range(4,97).Select(i=>box.Save("Fictional topic "+i,null)).ToArray());
+        var all = Store.List().Select(x=>x.id).ToArray();
+        At("SessionStart","many",now);
+        string opening = At(submit,"many",now);
+        string offer = Token(opening);
+        Check(all.Length==100 && !opening.Contains("Fictional topic") && !all.Any(id=>opening.Contains(id))
+            && opening.Contains("Want to see more?") && opening.Contains("snooze all N")
+            && opening.Split(new[]{"What would you like to do?"},StringSplitOptions.None).Length==2,
+            "100 eligible items, one menu and one opaque reference");
+        var more = At(submit,"many",now+m,"show me more");
+        Check(more.Contains(offer) && !more.Contains("Offer:"),"more keeps the original offer");
+        var first = Read("many",offer,0);
+        Check(first.items.Length==3 && first.items.All(x=>!x.text.StartsWith("Fictional topic")),
+            "first page contains only the oldest three untimed topics");
+        var seen = new System.Collections.Generic.List<string>();
+        var listed = new System.Collections.Generic.List<string>();
+        foreach (int offset in new[]{0,3,10,20,30,40,50,60,70,80,90}) {
+            var p = Read("many",offer,offset);
+            var manual = Read("many",offer,offset,true);
+            int size = offset==0 ? 3 : offset==3 ? 7 : 10;
+            int? next = offset==90 ? (int?)null : offset+size;
+            if (p.total!=100 || p.items.Length!=size || p.nextOffset!=next ||
+                manual.items.Length!=size || manual.nextOffset!=next) throw new Exception("Pagination at "+offset);
+            seen.AddRange(p.items.Select(x=>x.id));
+            listed.AddRange(manual.items.Select(x=>x.id));
+        }
+        Check(seen.Count==100 && listed.Count==100 && all.All(id=>seen.Contains(id) && listed.Contains(id)),
+            "MCP automatic and manual pages return 3, 7, then 10 without gaps, duplicates or a trailing page");
+        Check(Read("other",offer,0)==null && Read("many",offer,1)==null && Read("many",offer,100)==null,
+            "wrong conversation, invalid offset and past-end reads refused");
+        var extra = Store.Run(box=>box.Save("Extra",null));
+        long deadline = Store.Run(box=>box.SnoozeOffer("many",offer,null,now+m));
+        Check(deadline==now+121*m && Store.List().Count(x=>x.until==deadline && x.timed)==100 &&
+            Store.Run(box=>box.Get(extra.id)).until==0,"snooze covers all 100 including unseen pages, excludes later additions");
+        At(submit,"many",now+110*m);
+        string due = At(submit,"many",deadline);
+        Check(Members("many",due).Length==101 && !At(submit,"many",deadline+1).Contains("Offer:"),
+            "deadline in active conversation includes newly added topics once");
+        Store.Run(box=>box.Update(extra.id,extra.revision,"edit",null,"Changed",null));
+        bool stale=false;
+        try { Store.Run(box=>box.SnoozeOffer("many",Token(due),null,deadline+2)); }
+        catch (ReminderInputException) { stale=true; }
+        Check(stale && Store.List().Count(x=>x.until==deadline)==100,"edited member rejects entire stale snooze");
+        int alerts = 0;
+        Store.Run(box=>box.db.Exec("UPDATE items SET timed=1,until=? WHERE status='pending'",deadline));
+        Store.Run(box=>Alarm.Poll(box,deadline,()=>alerts++));
+        Store.Run(box=>Alarm.Poll(box,deadline+1,()=>alerts++));
+        Check(alerts==1,"101 simultaneous tray reminders request a single alert");
+    }
     static int Main(string[] args) {
         if (args.Length != 1) return 2;
         string path = Path.Combine(args[0],"unit-inbox");
@@ -43,23 +146,23 @@ class Checks {
             Hook("SessionStart");
             var replies = new string[4];
             Parallel.For(0,4,i=>replies[i]=Hook("UserPromptSubmit"));
-            Check(replies.Count(x=>x.Contains(r.id))==1,"concurrent first prompt offered once");
+            Check(replies.Count(x=>x.Contains("Offer:"))==1,"concurrent first prompt offered once");
             Hook("SessionStart");
-            Check(!Hook("UserPromptSubmit").Contains(r.id),"late startup did not rearm");
+            Check(!Hook("UserPromptSubmit").Contains("Offer:"),"late startup did not rearm");
             Check(!Store.Run(box=>box.Dismiss(r.id,r.text,r.revision)), "stale window cannot dismiss a rescheduled item");
             var ids = Store.Run(box => Enumerable.Range(0,7).Select(i=>box.Save("Topic " + i,null).id).ToArray());
             Hook("SessionStart","a");
             string a = Hook("UserPromptSubmit","a");
             Hook("SessionStart","b");
             string b = Hook("UserPromptSubmit","b");
-            Check(ids.Count(id=>a.Contains(id))==5 && ids.All(id=>a.Contains(id) || b.Contains(id)),
-                "overflow topics rotate across new sessions");
+            Check(ids.All(id=>Members("a",a).Contains(id) && Members("b",b).Contains(id)),
+                "each new session offers all eligible items together");
             Hook("UserPromptSubmit","a","silence notifications in this session");
             Store.Run(box=>box.db.Exec("UPDATE sessions SET last=0 WHERE id='a'"));
-            Check(!Hook("UserPromptSubmit","a").Contains("IDs:"),"mute survives an idle return");
+            Check(!Hook("UserPromptSubmit","a").Contains("Offer:"),"mute survives an idle return");
             Hook("UserPromptSubmit","a","unmute BBQ in this chat");
             Store.Run(box=>box.db.Exec("UPDATE sessions SET last=0 WHERE id='a'"));
-            Check(Hook("UserPromptSubmit","a").Contains("IDs:"),"unmute restores return offers");
+            Check(Hook("UserPromptSubmit","a").Contains("Offer:"),"unmute restores return offers");
             var pacific = TimeZoneInfo.FindSystemTimeZoneById("Pacific Standard Time");
             var spring = new DateTime(2026,3,8,8,0,0,DateTimeKind.Utc);
             var fall = new DateTime(2026,11,1,7,0,0,DateTimeKind.Utc);
@@ -78,17 +181,18 @@ class Checks {
             At("UserPromptSubmit","stillMuted",before,"Mute BBQ in this chat");
             int alerts = 0;
             Store.Run(box=>Alarm.Poll(box,midnight-1,()=>alerts++));
-            Check(alerts==0 && !At("UserPromptSubmit","quiet",midnight-1).Contains("IDs:"),
+            Check(alerts==0 && !At("UserPromptSubmit","quiet",midnight-1).Contains("Offer:"),
                   "no alert or prompt just before midnight");
             Store.Run(box=>Alarm.Poll(box,midnight,()=>alerts++));
-            Check(alerts==1 && At("UserPromptSubmit","quiet",midnight).Contains(due.id) &&
-                  !At("UserPromptSubmit","quiet",midnight+1).Contains("IDs:"),
+            Check(alerts==1 && Members("quiet",At("UserPromptSubmit","quiet",midnight)).Contains(due.id) &&
+                  !At("UserPromptSubmit","quiet",midnight+1).Contains("Offer:"),
                   "tray and active chat catch up once at midnight");
-            Check(!At("UserPromptSubmit","stillMuted",midnight).Contains("IDs:"),
+            Check(!At("UserPromptSubmit","stillMuted",midnight).Contains("Offer:"),
                   "individual chat mute survives global expiration");
             Store.Run(box=>box.db.Exec("DROP TABLE notification_pause"));
             Check(Store.Run(box=>box.PauseEnd())==0 && Store.Run(box=>box.Get(due.id))!=null,
                   "upgrade an existing 1.4.0 store without losing items");
+            Groups();
             return 0;
         } catch (Exception ex) {
             Console.Error.WriteLine(ex);

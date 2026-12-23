@@ -33,7 +33,7 @@ public sealed partial class Inbox {
         return rows.Count == 0 ? null : FromRow(rows[0]);
     }
 
-    // Only the local window uses the full active list. Hook queries remain bounded.
+    // Only the local window loads the full active list into memory.
     public List<Reminder> items {
         get {
             return db.Rows("SELECT " + Columns + " FROM items WHERE status='pending' ORDER BY created,rowid")
@@ -181,6 +181,8 @@ static class Store {
             Initialize(db);
             // Additive to v1. A missing row means notifications have never been paused.
             db.Exec("CREATE TABLE IF NOT EXISTS notification_pause (id INTEGER PRIMARY KEY CHECK(id=1), ends INTEGER NOT NULL)");
+            db.Exec("CREATE TABLE IF NOT EXISTS offer_items(session TEXT, token TEXT, item TEXT, rev INTEGER, PRIMARY KEY(session,item))");
+            db.Exec("CREATE TABLE IF NOT EXISTS capture_clock(session TEXT PRIMARY KEY, token TEXT, previous INTEGER, submitted INTEGER)");
             T result = action(new Inbox(db));
             db.Exec("COMMIT");
             return result;

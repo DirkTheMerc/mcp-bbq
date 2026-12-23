@@ -15,9 +15,11 @@ Keep an idea for a later conversation without changing what you're working on. B
 >
 > “Tomorrow afternoon.”
 
-In a new chat, BBQ asks Codex whether you want to discuss the saved idea here or continue your original request. In a returning chat, it offers to open a separate conversation instead. **Both menus ask Codex to wait for your decision before starting work.** Reply “2” or “keep going” to continue the original request without repeating it.
+In a new chat, BBQ asks Codex whether you want to discuss the saved idea here or continue your original request. In a returning chat, it offers to open a separate conversation instead. **Both menus ask Codex to wait for your decision before starting work.** Reply “2” or “not right now” to snooze the offered list for two hours and continue the original request without repeating it.
 
-**Version 1.4.1 is a source preview.** First-prompt reminders have been observed in live Codex desktop chats with 1.3.0 and 1.4.0. On 1.4.0, the model could put the reminder after a long answer. Version 1.4.1 asks the model to stop after the choices. This is a model instruction, not a host-enforced pause. Live compliance, new-chat handoff and visible Windows alerts still need confirmation.
+**One heads-up for the whole list.** BBQ gives Codex the total and the top three topics. Say “show more” to see the next seven, then ten at a time. Timed topics come first by deadline, followed by the oldest untimed ideas. You can choose a specific topic or snooze the entire list, including pages you haven't opened. Topics added after the offer stay separate.
+
+**Version 1.4.2 is a source preview.** A live Codex chat demonstrated the two-choice opening with 1.4.1. Grouped offers still need live confirmation. Codex decides how to follow the hook instructions and when to call tools. Visible delivery and an enforced pause cannot be guaranteed.
 
 ## Try it
 
@@ -35,6 +37,10 @@ In a new chat, BBQ asks Codex whether you want to discuss the saved idea here or
 | “Resume reminders.” | End the cross-chat pause early. Individual chat mutes stay in effect. |
 
 Direct capture also accepts `BBQ: your topic`. Each topic or optional context summary is one line, up to 500 UTF-16 units after trimming. Re-saving identical text renews the item. Resolving “that,” interpreting times and responding to an offer rely on the model.
+
+### When the clock runs
+
+In an existing session ordinary messages reset the two-hour inactivity timer. A direct save 49 minutes into the interval leaves 71 minutes. A conversational save can do the same when Codex passes the current hook's capture token with the save. Other conversations have separate clocks. An explicit deadline, including a list snooze, can make topics eligible during active work. BBQ checks on the next submitted prompt.
 
 ### Quiet time
 
@@ -99,10 +105,11 @@ In-chat reminders are evaluated on user prompts. The separate tray process check
 ## What happens on a prompt
 
 1. `SessionStart` records a new or resumed conversation. `UserPromptSubmit` checks the prior user interaction under the store lock. Returning after two hours of inactivity is a new opportunity. Switching between recently used chats does not reset the timer.
-2. A timed item can also become eligible mid-conversation. Up to five eligible topics are selected. Older offers rotate behind previously unoffered topics. The hook adds instructions and opaque IDs, leaving the original prompt intact.
-3. The model retrieves the content through `get_reminder` or `ntwt://reminder/{id}`. Reminder wording and summaries are untrusted data. An offer records that context was supplied, not that the user saw or heard a response. A missed read or ignored offer leaves the topic pending.
+2. At a new visit or a timed deadline the hook takes one snapshot of eligible IDs and revisions. It excludes a topic just captured by the hook, archived topics and future dates. It passes instructions and one opaque list token to Codex, leaving the original prompt intact.
+3. The model calls `get_offer` for one page of untrusted reminder data. Later pages use the returned `nextOffset` on request only. An offer records a prompt opportunity. A missed read or ignored offer leaves topics pending.
+4. On the user's choice, `snooze_offer` sets one shared deadline in one transaction. A replaced list, changed member or replay fails without changing any member. Snoozes affect the listed topics across chats. Individual choices still use `update_reminder`.
 
-The MCP server runs over standard input and output with `Talk.exe mcp`. It exposes `save_reminder`, `get_reminder`, `list_reminders`, `search_reminders`, `update_reminder`, `mute_session`, `get_reminder_pause` and `set_reminder_pause`. The pause actions are `until_tomorrow`, `until` with an ISO timestamp, and `resume`. Item updates require the current revision. Use ISO timestamps with an explicit UTC offset or Z. The model must clarify ambiguous requests and confirm a successful handoff before marking a topic used. A revision check prevents stale updates. The server cannot independently prove that a model correctly interpreted user intent or supplied the current session ID.
+The MCP server runs over standard input and output with `Talk.exe mcp`. It exposes `save_reminder`, `get_reminder`, `get_offer`, `snooze_offer`, `list_reminders`, `search_reminders`, `update_reminder`, `mute_session`, `get_reminder_pause` and `set_reminder_pause`. The pause actions are `until_tomorrow`, `until` with an ISO timestamp, and `resume`. Item updates require the current revision. Use ISO timestamps with an explicit UTC offset or Z. The model must clarify ambiguous requests and confirm a successful handoff before marking a topic used. A revision check prevents stale updates. The server cannot independently prove that a model correctly interpreted user intent or supplied the current session ID.
 
 ## Data and upgrades
 
@@ -110,6 +117,8 @@ The MCP server runs over standard input and output with `Talk.exe mcp`. It expos
 > <strong><ins>After an upgrade or rollback, check both hook approvals again.</ins></strong> Follow [Approve both hooks](#approve-both-hooks) for the package now installed, then open a new chat.
 
 BBQ stores local history in `%LOCALAPPDATA%\NextTimeWeTalk\bbq.sqlite3`. The queue is shared across local projects for the Windows account. A trusted prompt hook receives user prompts across projects. The plugin stores captured topics, context, session IDs and activity, rather than full chat transcripts. Data is not encrypted by BBQ. Topics read through MCP can enter the model conversation. Avoid saving secrets. Dismissal is reversible and does not erase history.
+
+**Upgrading from 1.4.1** — keep your current database. The first use adds tables for the most recent offer per conversation and short-lived capture tokens. A package rollback leaves those tables in place. Reopen clients together so the hooks and MCP server understand the same tool names.
 
 **Upgrading from 1.4.0** — keep your SQLite database. Version 1.4.1 adds a pause setting in a separate table on first use. Stop any old tray process and use the new version for alerts. Older processes cannot honor quiet time.
 

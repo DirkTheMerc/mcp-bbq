@@ -62,7 +62,15 @@ public sealed partial class Inbox {
         return ends;
     }
 
-    public Reminder SaveDetails(string text, string session, string context, string until) {
+    // A successful conversational save can exclude its own prompt from idle time.
+    // The next prompt invalidates the token, including if the clock hasn't advanced.
+    internal void PreserveClock(string session, string token) {
+        if (token == null) return;
+        var row = db.Rows("SELECT previous,submitted FROM capture_clock WHERE session=? AND token=?",session,token).FirstOrDefault();
+        if (row != null) db.Exec("UPDATE sessions SET last=? WHERE id=? AND last=?",row[0],session,row[1]);
+    }
+
+    public Reminder SaveDetails(string text, string session, string context, string until, string capture=null) {
         CheckSession(session);
         if (context != null && InputError(context) != null)
             throw new ReminderInputException("Context must be a single line of up to 500 UTF-16 units.");
@@ -70,7 +78,47 @@ public sealed partial class Inbox {
         var item = Save(text,session);
         db.Exec("UPDATE items SET context=coalesce(?,context),until=?,timed=? WHERE id=?",
             context == null ? null : context.Trim(), due, due == 0 ? 0L : 1L, item.id);
+        PreserveClock(session,capture);
         return Get(item.id);
+    }
+
+    // One session snapshot. Later additions never become part of a prior choice.
+    internal string Offer(string session, string saved, long now) {
+        string token = Guid.NewGuid().ToString("N");
+        db.Exec("DELETE FROM offer_items WHERE session=?",session);
+        int count = db.Exec("INSERT INTO offer_items(session,token,item,rev) " +
+            "SELECT ?,?,id,revision FROM items WHERE status='pending' AND until<=? AND id<>?",session,token,now,saved);
+        if (count == 0) return null;
+        db.Exec("INSERT OR REPLACE INTO offers(session,item,revision,at) SELECT session,item,rev,? FROM offer_items WHERE session=?",now,session);
+        db.Exec("INSERT INTO activity(item,kind,session,at) SELECT item,'offered',session,? FROM offer_items WHERE session=?",now,session);
+        return token;
+    }
+
+    internal int CheckOffer(string session, string token, long now) {
+        var counts = db.Rows("SELECT count(*),count(i.id) FROM offer_items o LEFT JOIN items i ON " +
+            "i.id=o.item AND i.revision=o.rev AND i.status='pending' AND i.until<=? WHERE o.session=? AND o.token=?",
+            now,session,token)[0];
+        if ((long)counts[0] == 0 || (long)counts[0] != (long)counts[1])
+            throw new ReminderInputException("BBQ list changed or expired. No changes made. Review the current queue before choosing again.");
+        return Convert.ToInt32(counts[0]);
+    }
+
+    internal Reminder[] ReadOffer(string session, string token, int offset, int limit) {
+        return db.Rows("SELECT " + Columns + " FROM items JOIN offer_items ON id=item " +
+            "WHERE session=? AND token=? ORDER BY timed DESC,until,created,id LIMIT ? OFFSET ?",session,token,limit,offset)
+            .Select(FromRow).ToArray();
+    }
+
+    internal long SnoozeOffer(string session, string token, string until, long now) {
+        long end = until == null ? now + 2 * TimeSpan.TicksPerHour : ParseInstant(until);
+        if (end <= now) throw new ReminderInputException("Choose a future time.");
+        int count = CheckOffer(session,token,now);
+        int changed = db.Exec("UPDATE items SET until=?,timed=1,last_offer=0,revision=revision+1 " +
+            "WHERE id IN (SELECT item FROM offer_items WHERE session=? AND token=?)",end,session,token);
+        if (changed != count) throw new InvalidOperationException();
+        db.Exec("INSERT INTO activity(item,kind,session,at) SELECT item,'snooze',session,? FROM offer_items WHERE session=?",now,session);
+        db.Exec("DELETE FROM offer_items WHERE session=?",session);
+        return end;
     }
 
     public object History(string id) {
@@ -84,7 +132,8 @@ public sealed partial class Inbox {
     // Time and action predicates must apply to the same historical event.
     public Reminder[] Search(string query, string status, string since, string before,
                              string kind, int offset, int limit) {
-        if (offset < 0 || limit < 1 || limit > 50 || (query != null && query.Length > 500)
+        // Allow one extra row for MCP pagination lookahead.
+        if (offset < 0 || limit < 1 || limit > 51 || (query != null && query.Length > 500)
             || (kind != null && kind.Length > 32))
             throw new ReminderInputException("Invalid search or page size.");
         var args = new List<object>();

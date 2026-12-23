@@ -14,7 +14,7 @@ static class Alarm {
             "SELECT i.id,i.revision FROM items i WHERE i.timed=1 AND i.status='pending' " +
             "AND i.until>0 AND i.until<=? AND NOT EXISTS (" +
             "SELECT 1 FROM activity a WHERE a.item=i.id AND a.kind='alarm' AND a.revision=i.revision) " +
-            "ORDER BY i.until LIMIT 100", now);
+            "ORDER BY i.until", now);
         if (due.Count == 0) return 0;
         notify();
         foreach (var item in due)
@@ -60,7 +60,7 @@ static class Alarm {
                 timer.Interval = 30000;
                 try {
                     Store.Run(box => Poll(box, DateTime.UtcNow.Ticks, delegate {
-                        tray.ShowBalloonTip(10000, title, "A reminder is due. Open your BBQ inbox to review.",
+                        tray.ShowBalloonTip(10000, title, "Open your BBQ inbox to review due reminders.",
                             ToolTipIcon.Info);
                     }));
                     tray.Text = title;
