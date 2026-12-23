@@ -27,6 +27,41 @@ public sealed partial class Inbox {
         return ticks;
     }
 
+    // Calendar midnight, not a 24-hour duration. In zones with a skipped midnight
+    // choose the first valid local minute. For repeated midnights choose the first.
+    internal static long Tomorrow(long now, TimeZoneInfo zone) {
+        var local = TimeZoneInfo.ConvertTimeFromUtc(new DateTime(now, DateTimeKind.Utc),zone);
+        var next = DateTime.SpecifyKind(local.Date.AddDays(1),DateTimeKind.Unspecified);
+        while (zone.IsInvalidTime(next)) next = next.AddMinutes(1);
+        if (zone.IsAmbiguousTime(next))
+            return new DateTimeOffset(next,zone.GetAmbiguousTimeOffsets(next).Max()).UtcDateTime.Ticks;
+        return TimeZoneInfo.ConvertTimeToUtc(next,zone).Ticks;
+    }
+
+    public long PauseEnd() {
+        var rows = db.Rows("SELECT ends FROM notification_pause WHERE id=1");
+        return rows.Count == 0 ? 0 : (long)rows[0][0];
+    }
+
+    // Retain the end time so a conversation active across midnight can catch up
+    // on its next prompt without waiting for the normal inactivity threshold.
+    public long SetPause(string action, string until, long now) {
+        if ((action == "until") != (until != null))
+            throw new ReminderInputException("Specify a timestamp only for the until action.");
+        long ends;
+        switch (action) {
+            case "until_tomorrow": ends = Tomorrow(now,TimeZoneInfo.Local); break;
+            case "until":
+                ends = ParseInstant(until);
+                if (ends <= now) throw new ReminderInputException("Choose a future time.");
+                break;
+            case "resume": ends = PauseEnd() > now ? now : PauseEnd(); break;
+            default: throw new ReminderInputException("Unknown notification setting.");
+        }
+        db.Exec("INSERT OR REPLACE INTO notification_pause(id,ends) VALUES(1,?)",ends);
+        return ends;
+    }
+
     public Reminder SaveDetails(string text, string session, string context, string until) {
         CheckSession(session);
         if (context != null && InputError(context) != null)

@@ -9,6 +9,7 @@ static class Alarm {
     // Called inside Store.Run. One notification request per batch. The OS may
     // suppress it, so "alarm" never means read, offered in chat or dismissed.
     internal static int Poll(Inbox box, long now, Action notify) {
+        if (box.PauseEnd() > now) return 0;
         var due = box.db.Rows(
             "SELECT i.id,i.revision FROM items i WHERE i.timed=1 AND i.status='pending' " +
             "AND i.until>0 AND i.until<=? AND NOT EXISTS (" +

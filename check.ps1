@@ -53,11 +53,11 @@ $null = Invoke-Hook other '' startup
 $note = Invoke-Hook other 'hello'
 Confirm-Check ($note.Contains($item.id) -and !$note.Contains('#42') -and !$note.Contains('Legacy topic')) 'only IDs and trusted instructions in new chat'
 function Confirm-Opening([string]$note,[string]$first) {
-    $lead = $note.IndexOf('Start the FINAL answer with the reminder')
+    $lead = $note.IndexOf('Pause the original request')
     $question = $note.IndexOf("What would you like to do?`n1. **$first**")
     $later = $note.IndexOf("`n2. **Keep it for later**")
-    $work = $note.IndexOf('Then answer the original request')
-    Confirm-Check ($lead -ge 0 -and $question -gt $lead -and $later -gt $question -and $work -gt $later) "opening instructions and two choices in order ($first)"
+    $wait = $note.IndexOf('STOP after option 2 and wait')
+    Confirm-Check ($lead -ge 0 -and $question -gt $lead -and $later -gt $question -and $wait -gt $later -and !$note.Contains('without waiting')) "ask and wait before starting work ($first)"
 }
 Confirm-Opening $note 'Discuss now'
 $null = Invoke-Hook creative '' startup
@@ -88,6 +88,25 @@ $due = Invoke-Tool save_reminder @{text='Revisit this idea';context='Related not
 Start-Sleep -Seconds 4
 Confirm-Check ((Invoke-Hook other 'hello') -eq '' -and (Invoke-Tool get_reminder @{id=$due.id}).context -eq 'Related notes') 'muted chat permits explicit retrieval'
 Confirm-Check ((Invoke-Hook later 'hello').Contains($due.id) -and !(Invoke-Hook later 'again').Contains($due.id)) 'timed reminder mid-conversation exactly once'
+$null = Invoke-Hook later 'For example, someone might say "stop reminders until tomorrow".'
+Confirm-Check (!(Invoke-Tool get_reminder_pause @{}).paused) 'quoted example does not pause'
+$null = Invoke-Hook later 'Stop reminders until tomorrow!'
+$state = Invoke-Tool get_reminder_pause @{}
+Confirm-Check ($state.paused -and ([datetimeoffset]$state.until).LocalDateTime -eq [datetime]::Today.AddDays(1)) 'hook pause persists across processes until local midnight'
+$null = Invoke-Hook quiet '' startup
+Confirm-Check (!(Invoke-Hook quiet 'hello').Contains('IDs:')) 'new chat respects quiet time'
+$during = Invoke-Tool list_reminders @{}
+Confirm-Check (($during.items.id -contains $due.id) -and (Invoke-Tool get_reminder_pause @{}).paused) 'manual lookup while paused preserves quiet time'
+$null = Invoke-Tool set_reminder_pause @{action='resume'}
+$null = Invoke-Hook awake '' startup
+Confirm-Check ((Invoke-Hook awake 'hello').Contains($due.id)) 'early MCP resume restores automatic offers'
+$pause = Invoke-Tool set_reminder_pause @{action='until_tomorrow'}
+Confirm-Check ($pause.paused -and ([datetimeoffset]$pause.until).LocalDateTime -eq [datetime]::Today.AddDays(1)) 'MCP tomorrow means local midnight'
+$null = Invoke-Tool set_reminder_pause @{action='until';until='2020-01-01T00:00:00Z'} -expectError
+$null = Invoke-Tool set_reminder_pause @{action='resume';until=$time} -expectError
+Confirm-Check ((Invoke-Tool get_reminder_pause @{}).paused) 'bad parameters cannot cancel the pause'
+$null = Invoke-Hook awake 'Resume reminders'
+Confirm-Check (!(Invoke-Tool get_reminder_pause @{}).paused) 'early resume from the hook'
 Confirm-Check ((Get-FileHash $legacy).Hash -eq $digest) 'legacy file unchanged'
 $test = "$stage\Checks.exe"
 $files = @(Get-ChildItem -LiteralPath "$PSScriptRoot\src" -Filter '*.cs' | ForEach-Object FullName)

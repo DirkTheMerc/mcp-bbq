@@ -76,7 +76,10 @@ static class Mcp {
             new Map {{"id",Id},{"revision",new {type="integer", minimum=1}},{"action",new {type="string", @enum=Actions}},
                      {"until",Time},{"text",Text},{"session",Session}}, "id","revision","action"),
         new Tool("mute_session","Silence or resume automatic BBQ offers only in the current conversation on explicit request. Manual review stays available.",false,
-            new Map {{"session",Session},{"muted",new {type="boolean"}}}, "session","muted")
+            new Map {{"session",Session},{"muted",new {type="boolean"}}}, "session","muted"),
+        new Tool("set_reminder_pause","On explicit request, pause automatic BBQ offers and tray alerts on this PC across chats, or resume early. until_tomorrow means the next local midnight. Manual reads and per-chat mute settings remain available.",false,
+            new Map {{"action",new {type="string",@enum=new[]{"until_tomorrow","until","resume"}}},{"until",Time}}, "action"),
+        new Tool("get_reminder_pause","Read the current cross-chat BBQ pause without changing it.",true,new Map())
     };
 
     static string Error(object id, int code, string message) {
@@ -149,6 +152,13 @@ static class Mcp {
             if (revision < 1 || !Actions.Contains(action) || (action == "snooze") != (until != null)
                     || (action == "edit") != (text != null)) throw new ArgumentException();
             return Store.Run(box => Metadata(box.Update(id,revision,action,until,text,session)));
+        }
+        if (name == "set_reminder_pause" || name == "get_reminder_pause") {
+            return Store.Run(box => {
+                long now = DateTime.UtcNow.Ticks;
+                long ends = name == "set_reminder_pause" ? box.SetPause(Field(args,"action"),until,now) : box.PauseEnd();
+                return new { paused=ends>now, until=ends>now ? Utc(ends) : null };
+            });
         }
         if (name == "mute_session") {
             bool muted = (bool)args["muted"];

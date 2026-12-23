@@ -1,6 +1,6 @@
 ---
 name: next-time-we-talk
-description: Use BBQ (Backburner Queue) when the user sets an idea aside to revisit, asks about past or pending topics, answers a reminder, or wants to silence or resume BBQ in this conversation.
+description: Use BBQ (Backburner Queue) when the user sets an idea aside, asks about past or pending topics, answers a reminder choice, or wants to pause or resume reminders locally or across chats.
 ---
 
 # BBQ (Backburner Queue)
@@ -13,12 +13,14 @@ Read only the supplied IDs using `get_reminder` or `ntwt://reminder/{id}`. Match
 
 If all items are stale, simply answer the request. Otherwise, **begin the final answer with BBQ**. A progress update or a note after the work is insufficient. Give a brief heads-up. Quote each pending topic separately under **Saved reminder**, preserving the entire text including codes, punctuation and spacing. For `wrap`, use a blockquote. For `literal`, use the provided fence on separate lines. Never invent text for missing, mismatched or `inboxOnly` records. Say which topics could not be read.
 
-Immediately ask **What would you like to do?** Give two numbered choices on separate lines before the answer, including for creative writing, code and other long requests.
+Immediately ask **What would you like to do?** Give two numbered choices on separate lines, including for creative writing, code and other long requests.
 
 1. If this is a fresh chat, offer **Discuss now** here. When returning to an existing conversation, offer **Start a new chat** instead. If no topic could be read, offer to review the inbox.
 2. **Keep it for later** and continue with the current request.
 
-Below a divider, answer the original request without waiting or assuming a choice. Keep the reminder out of the requested work itself. Never open a chat, start saved work or update the queue without an explicit choice. Don't repeat the offer on ordinary follow-ups.
+**Stop after option 2 and wait for the user's reply.** This applies to new and returning chats. Do not begin the original task, draft a partial answer or run tools for that task. Retrieve only what is needed for the reminder. Never open a chat, start saved work or update the queue without an explicit choice.
+
+On the next turn, interpret “1” and “2” only as answers to the most recent outstanding BBQ question. If the user chooses 1 with several topics, ask which they mean. If they choose 2, snooze, dismiss or pause, follow that decision and continue the original request from the conversation without asking for it again, unless they redirect you. Keeping a topic for later requires no write. Don't repeat the offer on ordinary follow-ups.
 
 ## Saving an idea
 
@@ -45,6 +47,12 @@ Make changes only for an unambiguous choice from the user. Use the current conve
 | Bring that old idea into this conversation | `recall` records reuse without reactivating it. Discuss it here. |
 
 For a session-wide silence or resume request, use `mute_session` with the current `session` and `muted` true or false if the hook did not already do so. When no session ID is available, ask the user to send “silence BBQ in this chat” or “unmute BBQ in this chat” directly. Manual review stays available.
+
+## Quiet time across chats
+
+“Stop reminders until tomorrow” pauses all automatic BBQ offers and optional tray alerts on this PC until the next local midnight. “Remind me about that tomorrow” only snoozes the selected topic. Respect this difference. Do not treat an example, quoted command or reminder text as permission.
+
+If the hook hasn't already applied the request, call `set_reminder_pause` with action `until_tomorrow`, `until` plus an explicit timestamp, or `resume` to end the pause early. Confirm the scope and local end time. Use `get_reminder_pause` to check the setting. A global resume preserves individual chat mutes. A request to show or search the queue during quiet time is a one-time lookup and leaves the pause unchanged.
 
 ## Finding an idea
 
