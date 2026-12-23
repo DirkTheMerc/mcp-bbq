@@ -51,9 +51,22 @@ Confirm-Check ($list.items.Count -eq 2 -and $item.text -ceq '#42 – idea with e
 Confirm-Check ((Invoke-Hook original 'next') -eq '') 'no repeat'
 $null = Invoke-Hook other '' startup
 $note = Invoke-Hook other 'hello'
-Confirm-Check ($note.Contains($item.id) -and !$note.Contains('#42') -and !$note.Contains('Legacy topic') -and $note.Contains('now in this new chat')) 'only IDs and trusted instructions in new chat'
+Confirm-Check ($note.Contains($item.id) -and !$note.Contains('#42') -and !$note.Contains('Legacy topic')) 'only IDs and trusted instructions in new chat'
+function Confirm-Opening([string]$note,[string]$first) {
+    $lead = $note.IndexOf('Start the FINAL answer with the reminder')
+    $question = $note.IndexOf("What would you like to do?`n1. **$first**")
+    $later = $note.IndexOf("`n2. **Keep it for later**")
+    $work = $note.IndexOf('Then answer the original request')
+    Confirm-Check ($lead -ge 0 -and $question -gt $lead -and $later -gt $question -and $work -gt $later) "opening instructions and two choices in order ($first)"
+}
+Confirm-Opening $note 'Discuss now'
+$null = Invoke-Hook creative '' startup
+$creative = Invoke-Hook creative 'Write a song about two travelers.'
+Confirm-Opening $creative 'Discuss now'
+Confirm-Check (!(Invoke-Hook creative 'Write a second verse.').Contains($item.id)) 'creative follow-up does not repeat the offer'
 $note = Invoke-Hook returning 'continue'
-Confirm-Check ($note.Contains($item.id) -and $note.Contains('in a new chat')) 'two-hour return'
+Confirm-Check ($note.Contains($item.id) -and !$note.Contains('**Discuss now**')) 'two-hour return'
+Confirm-Opening $note 'Start a new chat'
 $null = Invoke-Hook other 'silence notifications in this session'
 $null = Invoke-Tool mute_session @{session='other';muted=$true}
 $time = [DateTime]::UtcNow.AddHours(5).ToString('o')

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "next-time-we-talk",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Keep ideas for later, snooze them, and recall your history across local Windows Codex conversations.",
   "extensions": {
     "com.openai": {
