@@ -17,7 +17,7 @@ Keep an idea for a later conversation without changing what you're working on. B
 
 In a new chat, BBQ asks Codex to offer eligible ideas alongside the answer to your first question. In an existing chat, it suggests opening a separate conversation. You can accept, snooze, dismiss or recall a topic in ordinary language.
 
-**Version 1.4.0 is a source preview.** The original 1.3.0 first-prompt flow was demonstrated with a signed-in Codex CLI session and a user-opened desktop chat. The 1.4.0 changes have local automated checks. A live 1.4.0 desktop conversation, new-chat handoff and visible Windows alerts still need confirmation.
+**Version 1.4.0 is a source preview.** First-prompt reminders have been observed in live Codex desktop chats with 1.3.0 and 1.4.0. On 1.4.0, the model can place the reminder at the end of a long answer. Check the entire reply if the opening looks ordinary. New-chat handoff and visible Windows alerts still need confirmation.
 
 ## Try it
 
@@ -64,6 +64,18 @@ codex plugin list --marketplace next-talk-local --json
 4. With a pending topic that is due, open a **fresh local Codex chat**. Send an unrelated first prompt. Look for both the answer and the saved topic. A chat opened before approval can miss the startup event.
 
 Codex checks the plugin contents as well as the hook definitions. Replacing the executable, manifest or skill can require approval again even if `hooks.json` stayed identical. BBQ cannot approve its own hooks. See [Codex hook review and trust](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks).
+
+#### Can hook approval be automatic?
+
+| Approval method | Available in Codex? | Suitable for BBQ users? |
+| --- | --- | --- |
+| BBQ approves its own hooks | No | No. A local plugin cannot grant itself trust. |
+| You approve both hooks in **Settings → Hooks** | Yes | **Recommended for the desktop app.** |
+| You approve both hooks with `/hooks` | Yes | Recommended for the interactive CLI. |
+| An administrator supplies managed hooks through policy | Yes | For organizations with managed deployments. This does not automatically approve a locally installed copy of BBQ. |
+| A one-time CLI trust bypass | Yes | No. It skips review for one invocation and leaves desktop approvals unchanged. |
+
+Editing this README or the build instructions outside the installed package does not change the installed fingerprint. If you rebuild and install a different executable, check both approvals again.
 
 If no reminder appears, check both approvals and ask “What's on the BBQ?” to distinguish an empty or postponed queue from a missed offer. A successful manual lookup verifies MCP access only. A standalone MCP client needs its own integration for automatic offers.
 
