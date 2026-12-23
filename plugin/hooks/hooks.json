@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$ErrorActionPreference='Stop'; $info=[System.Diagnostics.ProcessStartInfo]::new(); $info.FileName=[IO.Path]::Combine([Environment]::GetEnvironmentVariable('PLUGIN_ROOT'),'Talk.exe'); $info.Arguments='hook'; $info.UseShellExecute=$false; $info.CreateNoWindow=$true; $info.RedirectStandardInput=$true; $info.RedirectStandardOutput=$true; $info.StandardOutputEncoding=[Text.Encoding]::UTF8; $inputJson=[Console]::In.ReadToEnd(); $child=[Diagnostics.Process]::Start($info); try { $raw=[Text.Encoding]::UTF8.GetBytes($inputJson); $child.StandardInput.BaseStream.Write($raw,0,$raw.Length); $child.StandardInput.Close(); $out=$child.StandardOutput.ReadToEnd(); $child.WaitForExit(); if ($child.ExitCode -ne 0) { throw 'BBQ process failed' }; [Console]::Out.WriteLine($out) } finally { $child.Dispose() }",
+            "timeout": 8
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$ErrorActionPreference='Stop'; $info=[System.Diagnostics.ProcessStartInfo]::new(); $info.FileName=[IO.Path]::Combine([Environment]::GetEnvironmentVariable('PLUGIN_ROOT'),'Talk.exe'); $info.Arguments='hook'; $info.UseShellExecute=$false; $info.CreateNoWindow=$true; $info.RedirectStandardInput=$true; $info.RedirectStandardOutput=$true; $info.StandardOutputEncoding=[Text.Encoding]::UTF8; $inputJson=[Console]::In.ReadToEnd(); $child=[Diagnostics.Process]::Start($info); try { $raw=[Text.Encoding]::UTF8.GetBytes($inputJson); $child.StandardInput.BaseStream.Write($raw,0,$raw.Length); $child.StandardInput.Close(); $out=$child.StandardOutput.ReadToEnd(); $child.WaitForExit(); if ($child.ExitCode -ne 0) { throw 'BBQ process failed' }; [Console]::Out.WriteLine($out) } finally { $child.Dispose() }",
+            "timeout": 8
+          }
+        ]
+      }
+    ]
+  }
+}
