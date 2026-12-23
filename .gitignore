@@ -1,0 +1,11 @@
+/artifacts/
+*.exe
+*.dll
+*.pdb
+*.sqlite*
+inbox.*
+*.log
+*.tmp
+.env*
+.vs/
+.codex/

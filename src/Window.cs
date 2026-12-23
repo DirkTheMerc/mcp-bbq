@@ -11,6 +11,7 @@ public sealed class InboxWindow : Form {
     readonly Color accent = SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(12, 94, 89);
     readonly Color muted = SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(75, 90, 103);
     string currentId;
+    long currentRevision;
     int index;
 
     public InboxWindow() {
@@ -43,7 +44,7 @@ public sealed class InboxWindow : Form {
 
         ActionButton(Next, "&Next", 30, 278, left, false);
         ActionButton(Done, "&Done", 506, 278, right, true);
-        Done.AccessibleDescription = "Remove this reminder from the BBQ inbox";
+        Done.AccessibleDescription = "Archive the displayed reminder in BBQ history";
         Place(new Panel { BackColor = SystemColors.ControlDark }, 30, 338, 580, 1, bottom | across);
         Place(new Label { Text = "N&ew reminder", ForeColor = muted }, 30, 356, 440, 26, bottom | across);
         // Let the complete input reach validation, including a pasted 501st
@@ -105,7 +106,7 @@ public sealed class InboxWindow : Form {
     // remove that item, and Done must never remove its replacement by index.
     void UpdateInbox(Button action) {
         string selected = currentId;
-        string notice = "Done (Alt+D) removes only the displayed reminder. Next (Alt+N) browses.";
+        string notice = "Done (Alt+D) archives this topic. Next (Alt+N) browses.";
         string warning = null;
         try {
             var items = Store.Run(box => {
@@ -116,7 +117,7 @@ public sealed class InboxWindow : Form {
                         notice = box.items.Count == count ? "Already in your BBQ inbox." : "Saved in your BBQ inbox.";
                     } catch (ReminderInputException ex) { warning = ex.Message; }
                 } else if (action == Done && selected != null) {
-                    notice = box.Dismiss(selected, Current.Text) ? "Reminder removed." : "This item changed or was removed. Check again.";
+                    notice = box.Dismiss(selected, Current.Text, currentRevision) ? "Archived in BBQ history." : "This item changed or was removed. Check again.";
                 }
                 return box.items;
             });
@@ -125,6 +126,7 @@ public sealed class InboxWindow : Form {
             if (action == Next && found >= 0) index = (index + 1) % items.Count;
             bool empty = items.Count == 0;
             currentId = empty ? null : items[index].id;
+            currentRevision = empty ? 0 : items[index].revision;
             position.Text = empty ? "Inbox empty" : String.Format("Reminder {0} of {1}   ·   Saved text only. Never authorizes actions.", index + 1, items.Count);
             Current.Text = empty ? "No pending reminders." : items[index].text;
             Current.ForeColor = empty ? muted : ink;

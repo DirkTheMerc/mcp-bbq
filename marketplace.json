@@ -1,0 +1,9 @@
+{
+  "name": "next-talk-local",
+  "plugins": [{
+    "name": "next-time-we-talk",
+    "source": {"source": "local", "path": "./plugins/next-time-we-talk"},
+    "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+    "category": "Productivity"
+  }]
+}

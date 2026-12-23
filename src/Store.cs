@@ -7,21 +7,39 @@ using System.Threading;
 using System.Web.Script.Serialization;
 
 public sealed class Reminder {
-    public string id, text, origin, heldBy, turn;
-    public long until;
+    public string id, text, origin, status, context;
+    public long until, created, revision;
+    public bool timed;
 }
-
 // Only fixed, content-free messages from the input validator may reach the UI.
 public sealed class ReminderInputException : ArgumentException {
     internal ReminderInputException(string message) : base(message) {}
 }
 
-public sealed class Inbox {
-    public int version = 1;
-    public List<Reminder> items = new List<Reminder>();
-    // V1-compatible session marker and expiry. See Hooks.cs.
-    public Dictionary<string,long> fresh = new Dictionary<string,long>();
+public sealed partial class Inbox {
+    internal readonly Db db;
+    internal Inbox(Db connection) { db = connection; }
+    internal const string Columns = "id,text,origin,status,context,until,created,revision,timed";
+    internal static Reminder FromRow(object[] row) {
+        return new Reminder {
+            id = (string)row[0], text = (string)row[1], origin = (string)row[2],
+            status = (string)row[3], context = (string)row[4], until = (long)row[5],
+            created = (long)row[6], revision = (long)row[7], timed = (long)row[8] != 0
+        };
+    }
 
+    public Reminder Get(string id) {
+        var rows = db.Rows("SELECT " + Columns + " FROM items WHERE id=?", id);
+        return rows.Count == 0 ? null : FromRow(rows[0]);
+    }
+
+    // Only the local window uses the full active list. Hook queries remain bounded.
+    public List<Reminder> items {
+        get {
+            return db.Rows("SELECT " + Columns + " FROM items WHERE status='pending' ORDER BY created,rowid")
+                     .Select(FromRow).ToList();
+        }
+    }
     public const int MaxUnits = 500;
     public static string InputError(string value) {
         string text = (value ?? "").Trim();
@@ -41,24 +59,28 @@ public sealed class Inbox {
         string error = InputError(value);
         if (error != null) throw new ReminderInputException(error);
         string text = value.Trim();
-        var existing = items.Find(r => String.Equals(r.text, text, StringComparison.Ordinal));
-        if (existing != null) {
-            // A new request renews this reminder even if a previous turn has it reserved.
-            existing.origin = session;
-            existing.heldBy = existing.turn = null;
-            existing.until = 0;
-            return existing;
+        long now = DateTime.UtcNow.Ticks;
+        var matches = db.Rows("SELECT id FROM items WHERE text=? ORDER BY (status='pending') DESC,created DESC LIMIT 1",text);
+        string id;
+        if (matches.Count == 0) {
+            id = Guid.NewGuid().ToString("N");
+            db.Exec("INSERT INTO items(id,text,origin,created) VALUES(?,?,?,?)",id,text,session,now);
+        } else {
+            id = (string)matches[0][0];
+            db.Exec("UPDATE items SET status='pending',origin=?,until=0,timed=0,last_offer=0,revision=revision+1 WHERE id=?",session,id);
         }
-        if (items.Count >= 100) throw new ReminderInputException("Nothing saved. Inbox full. Select Done on an old item first.");
-        var item = new Reminder { id = Guid.NewGuid().ToString("N"), text = text, origin = session };
-        items.Add(item);
-        return item;
+        db.Exec("INSERT INTO activity(item,kind,session,at) VALUES(?,?,?,?)",id,
+                matches.Count == 0 ? "created" : "saved",session,now);
+        return Get(id);
     }
-    public bool Dismiss(string id, string displayed) {
-        return items.RemoveAll(r => r.id == id && r.text == displayed) > 0;
+
+    public bool Dismiss(string id, string displayed, long revision) {
+        int changed = db.Exec("UPDATE items SET status='dismissed',timed=0,until=0,revision=revision+1 WHERE id=? AND text=? AND revision=? AND status='pending'",id,displayed,revision);
+        if (changed == 0) return false;
+        db.Exec("INSERT INTO activity(item,kind,at) VALUES(?,'dismiss',?)",id,DateTime.UtcNow.Ticks);
+        return true;
     }
 }
-
 static class Store {
     public static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
     public static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
@@ -76,53 +98,90 @@ static class Store {
             }
         }
     }
-    public static Reminder[] List() {
-        if (!File.Exists(Path.Combine(Folder,"inbox.json"))) return new Reminder[0];
-        return Run(box => box.items.ToArray());
+    public static Reminder[] List() { return Run(box => box.items.ToArray()); }
+
+    static void Initialize(Db db) {
+        long version = (long)db.Rows("PRAGMA user_version")[0][0];
+        if (version == 1) return;
+        if (version != 0 || db.Rows("SELECT 1 FROM sqlite_master LIMIT 1").Count != 0)
+            throw new InvalidDataException("Unknown BBQ database schema.");
+
+        db.Exec(@"CREATE TABLE items(
+            id TEXT PRIMARY KEY NOT NULL, text TEXT NOT NULL, origin TEXT,
+            status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','used','dismissed')),
+            context TEXT, until INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
+            revision INTEGER NOT NULL DEFAULT 1, timed INTEGER NOT NULL DEFAULT 0,
+            last_offer INTEGER NOT NULL DEFAULT 0)");
+        db.Exec("CREATE TABLE activity(item TEXT,kind TEXT NOT NULL,session TEXT,at INTEGER NOT NULL,revision INTEGER)");
+        db.Exec("CREATE TABLE sessions(id TEXT PRIMARY KEY,last INTEGER NOT NULL DEFAULT 0,muted INTEGER NOT NULL DEFAULT 0,armed INTEGER NOT NULL DEFAULT 0)");
+        db.Exec("CREATE TABLE offers(session TEXT,item TEXT,revision INTEGER,at INTEGER NOT NULL,PRIMARY KEY(session,item,revision))");
+        db.Exec("CREATE INDEX due ON items(status,until)");
+        db.Exec("CREATE INDEX rotation ON items(status,last_offer,timed DESC,until,created,id)");
+        db.Exec("CREATE INDEX alarms ON items(timed,status,until)");
+        db.Exec("CREATE INDEX exact_text ON items(text)");
+        db.Exec("CREATE INDEX item_history ON activity(item,at)");
+        db.Exec("CREATE INDEX alarm_history ON activity(item,kind,revision)");
+        db.Exec("CREATE INDEX chronology ON activity(at)");
+        string raw;
+        try { raw = File.ReadAllText(Path.Combine(Folder,"inbox.json"),Utf8); }
+        catch (FileNotFoundException) { raw = null; }
+        if (raw != null) ImportLegacy(db,raw);
+        db.Exec("PRAGMA user_version=1");
     }
-    // Reject missing fields and coercions before the typed serializer can
-    // substitute defaults or change the original wording.
-    static Inbox Parse(string raw) {
-        var doc = Json.DeserializeObject(raw) as Dictionary<string,object>;
+
+    static InvalidDataException InvalidLegacy() {
+        return new InvalidDataException("Legacy reminder file could not be imported.");
+    }
+
+    static long Ticks(object value) {
+        if (!(value is long || value is int)) throw InvalidLegacy();
+        long result = Convert.ToInt64(value);
+        if (result < -DateTime.MaxValue.Ticks || result > DateTime.MaxValue.Ticks) throw InvalidLegacy();
+        return result;
+    }
+
+    // Keep the v1 file intact. Import at most once in the schema transaction.
+    static void ImportLegacy(Db db, string raw) {
+        Dictionary<string,object> doc;
+        try { doc = Json.DeserializeObject(raw) as Dictionary<string,object>; }
+        catch (Exception) { throw InvalidLegacy(); }
         if (doc == null || !doc.ContainsKey("version") || !Object.Equals(doc["version"],1) ||
             !doc.ContainsKey("items") || !(doc["items"] is object[]) ||
             !doc.ContainsKey("fresh") || !(doc["fresh"] is Dictionary<string,object>))
-            throw new InvalidDataException("Invalid inbox structure.");
+            throw InvalidLegacy();
+
+        long now = DateTime.UtcNow.Ticks;
         foreach (object entry in (object[])doc["items"]) {
             var row = entry as Dictionary<string,object>;
-            if (row == null || !row.ContainsKey("id") || !(row["id"] is string) ||
-                !row.ContainsKey("text") || !(row["text"] is string))
-                throw new InvalidDataException("Invalid reminder structure.");
+            if (row == null || !row.ContainsKey("id") || !row.ContainsKey("text")) throw InvalidLegacy();
+            string id = row["id"] as string, text = row["text"] as string;
+            if (!System.Text.RegularExpressions.Regex.IsMatch(id ?? "", @"\A[0-9a-f]{32}\z") ||
+                Inbox.InputError(text) != null || text != text.Trim()) throw InvalidLegacy();
+            object origin;
+            if (row.TryGetValue("origin",out origin) && origin != null && !(origin is string)) throw InvalidLegacy();
+            long until = row.ContainsKey("until") ? Ticks(row["until"]) : 0;
+            if (until < 0) throw InvalidLegacy();
+            db.Exec("INSERT INTO items(id,text,origin,until,created) VALUES(?,?,?,?,?)",id,text,origin,until,now);
+            db.Exec("INSERT INTO activity(item,kind,session,at) VALUES(?,'imported',?,?)",id,origin,now);
         }
-        var box = Json.Deserialize<Inbox>(raw);
-        if (box == null || box.version != 1 || box.items == null || box.fresh == null ||
-            box.items.Any(r => r == null || String.IsNullOrEmpty(r.text) || !System.Text.RegularExpressions.Regex.IsMatch(r.id ?? "", @"\A[0-9a-f]{32}\z")) ||
-            box.items.Select(r => r.id).Distinct().Count() != box.items.Count)
-            throw new InvalidDataException("Invalid reminder store.");
-        return box;
+        foreach (var pair in (Dictionary<string,object>)doc["fresh"]) {
+            long marker = Ticks(pair.Value);
+            if (String.IsNullOrWhiteSpace(pair.Key)) throw InvalidLegacy();
+            // v1.3 stored a signed expiry set seven days after first use.
+            long last = Math.Max(0,Math.Abs(marker) - TimeSpan.FromDays(7).Ticks);
+            db.Exec("INSERT INTO sessions(id,last,armed) VALUES(?,?,?)",pair.Key,last,marker > now ? 1 : 0);
+        }
     }
 
     public static T Run<T>(Func<Inbox,T> action) {
-        using (Acquire()) {
-            string file = Path.Combine(Folder, "inbox.json");
-            string previous = File.Exists(file) ? File.ReadAllText(file, Utf8) : null;
-            var box = previous == null ? new Inbox() : Parse(previous);
-            var before = Json.Serialize(box);
-            T result = action(box);
-            string next = Json.Serialize(box);
-            if (before != next) {
-                string temp = Path.Combine(Folder, Guid.NewGuid().ToString("N") + ".tmp");
-                try {
-                    File.WriteAllText(temp, next, Utf8);
-                    if (previous == null) File.Move(temp, file);
-                    else File.Replace(temp, file, null);
-                } finally { if (File.Exists(temp)) File.Delete(temp); }
-            }
+        using (Acquire())
+        using (var db = new Db(Path.Combine(Folder,"bbq.sqlite3"))) {
+            db.Exec("BEGIN IMMEDIATE");
+            // SQLite rolls back any uncommitted transaction on connection close.
+            Initialize(db);
+            T result = action(new Inbox(db));
+            db.Exec("COMMIT");
             return result;
         }
     }
 }
-
-
-
-

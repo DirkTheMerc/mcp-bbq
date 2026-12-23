@@ -6,6 +6,7 @@ using Map = System.Collections.Generic.Dictionary<string,object>;
 class Program {
     [STAThread]
     static int Main(string[] args) {
+        if (args.Length == 1 && args[0] == "alarm") return Alarm.Run();
         if (args.Length == 0) {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);

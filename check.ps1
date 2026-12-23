@@ -1,0 +1,101 @@
+#Requires -Version 7.0
+# Exercise actual hook and MCP entry points against a disposable inbox.
+$ErrorActionPreference = 'Stop'
+$stage = & "$PSScriptRoot\build.ps1" -StageOnly
+$exe = Join-Path $stage 'plugins\next-time-we-talk\Talk.exe'
+$tmpRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+$fixture = Join-Path $tmpRoot ('bbq-check-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $fixture | Out-Null
+try {
+function Invoke-BBQ([string]$mode, $request) {
+    $info = [Diagnostics.ProcessStartInfo]::new($exe,$mode)
+    $info.Environment['NTWT_TEST_HOME'] = $fixture
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardInput = $info.RedirectStandardOutput = $true
+    $info.StandardOutputEncoding = $info.StandardInputEncoding = [Text.UTF8Encoding]::new($false)
+    $p = [Diagnostics.Process]::Start($info)
+    try {
+        $read = $p.StandardOutput.ReadToEndAsync()
+        $p.StandardInput.WriteLine(($request | ConvertTo-Json -Depth 12 -Compress))
+        $p.StandardInput.Close()
+        if (!$p.WaitForExit(15000) -or $p.ExitCode -ne 0) {throw 'BBQ process did not complete normally.'}
+        return ($read.GetAwaiter().GetResult() | ConvertFrom-Json -AsHashtable)
+    } finally { $p.Dispose() }
+}
+function Invoke-Tool([string]$name, $fields, [switch]$expectError) {
+    $r = Invoke-BBQ mcp @{jsonrpc='2.0';id=1;method='tools/call';params=@{name=$name;arguments=$fields}}
+    if ($null -eq $r.result -or $r.result.isError -ne $expectError.IsPresent) {throw "Unexpected result for $name $($r.error.message) $($r.result.content[0].text)"}
+    if (!$expectError) { return $r.result.content[0].text | ConvertFrom-Json -AsHashtable }
+}
+function Invoke-Hook([string]$session,[string]$prompt,[string]$source='') {
+    $event = if ($source) {'SessionStart'} else {'UserPromptSubmit'}
+    $r = Invoke-BBQ hook @{hook_event_name=$event;session_id=$session;prompt=$prompt;source=$source}
+    if ($null -eq $r -or $r.systemMessage) {throw "Hook failed $event"}
+    return [string]$r.hookSpecificOutput.additionalContext
+}
+function Confirm-Check([bool]$ok,[string]$name) {
+    if (!$ok) {throw "FAIL $name"}
+    Write-Host "PASS $name"
+}
+$oldId = 'a' * 32
+$legacy = Join-Path $fixture 'inbox.json'
+@{version=1;items=@(@{id=$oldId;text='Legacy topic';until=0});fresh=@{returning=-([DateTime]::UtcNow.AddDays(6).Ticks)}} |
+    ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $legacy -Encoding utf8NoBOM
+$digest = (Get-FileHash $legacy).Hash
+$null = Invoke-Hook original '' startup
+$note = Invoke-Hook original 'BBQ: #42 – idea with exact spacing  and π'
+$list = Invoke-Tool list_reminders @{}
+$item = $list.items | Where-Object id -ne $oldId
+Confirm-Check ($list.items.Count -eq 2 -and $item.text -ceq '#42 – idea with exact spacing  and π' -and $note.Contains($oldId) -and !$note.Contains($item.id)) 'migration, capture and origin suppression'
+Confirm-Check ((Invoke-Hook original 'next') -eq '') 'no repeat'
+$null = Invoke-Hook other '' startup
+$note = Invoke-Hook other 'hello'
+Confirm-Check ($note.Contains($item.id) -and !$note.Contains('#42') -and !$note.Contains('Legacy topic') -and $note.Contains('now in this new chat')) 'only IDs and trusted instructions in new chat'
+$note = Invoke-Hook returning 'continue'
+Confirm-Check ($note.Contains($item.id) -and $note.Contains('in a new chat')) 'two-hour return'
+$null = Invoke-Hook other 'silence notifications in this session'
+$null = Invoke-Tool mute_session @{session='other';muted=$true}
+$time = [DateTime]::UtcNow.AddHours(5).ToString('o')
+$scheduled = Invoke-Tool update_reminder @{id=$item.id;revision=$item.revision;action='snooze';until=$time}
+$null = Invoke-Hook later '' startup
+Confirm-Check (!(Invoke-Hook later 'hello').Contains($item.id)) 'five-hour postponement'
+$null = Invoke-Tool update_reminder @{id=$item.id;revision=$item.revision;action='dismiss'} -expectError
+$used = Invoke-Tool update_reminder @{id=$item.id;revision=$scheduled.revision;action='accept';session='other'}
+$null = Invoke-Tool update_reminder @{id=$item.id;revision=$used.revision;action='recall'}
+$history = Invoke-Tool search_reminders @{query='spacing';kind='accept';since=[DateTime]::UtcNow.AddHours(-1).ToString('o')}
+Confirm-Check ($history.items.Count -eq 1 -and $history.items[0].status -eq 'used') 'stale update rejected, history by time and action, recall stays archived'
+$restored = Invoke-Tool update_reminder @{id=$item.id;revision=$used.revision;action='restore'}
+$dismissed = Invoke-Tool update_reminder @{id=$item.id;revision=$restored.revision;action='dismiss'}
+$get = Invoke-Tool get_reminder @{id=$item.id}
+Confirm-Check ($get.status -eq 'dismissed' -and $get.text -ceq $item.text -and (Invoke-Tool list_reminders @{}).items.Count -eq 1) 'restore and soft dismissal'
+$null = Invoke-Tool save_reminder @{text=('x'*501)} -expectError
+$null = Invoke-Tool save_reminder @{text='bad time';until='2035-05-01T12:00'} -expectError
+$due = Invoke-Tool save_reminder @{text='Revisit this idea';context='Related notes';until=[DateTime]::UtcNow.AddSeconds(3).ToString('o')}
+Start-Sleep -Seconds 4
+Confirm-Check ((Invoke-Hook other 'hello') -eq '' -and (Invoke-Tool get_reminder @{id=$due.id}).context -eq 'Related notes') 'muted chat permits explicit retrieval'
+Confirm-Check ((Invoke-Hook later 'hello').Contains($due.id) -and !(Invoke-Hook later 'again').Contains($due.id)) 'timed reminder mid-conversation exactly once'
+Confirm-Check ((Get-FileHash $legacy).Hash -eq $digest) 'legacy file unchanged'
+$test = "$stage\Checks.exe"
+$files = @(Get-ChildItem -LiteralPath "$PSScriptRoot\src" -Filter '*.cs' | ForEach-Object FullName)
+& "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /noconfig /nologo /target:exe /main:Checks /platform:x64 /codepage:65001 /r:System.dll /r:System.Core.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/out:$test" $files "$PSScriptRoot\tests\Checks.cs"
+if ($LASTEXITCODE -ne 0) {throw 'Checks did not compile.'}
+& $test $fixture
+if ($LASTEXITCODE -ne 0) {throw 'Queue checks failed.'}
+} finally {
+    $dir = Get-Item -LiteralPath $fixture -Force
+    if ($dir.Name -match '^bbq-check-[a-f0-9]{32}$' -and $dir.FullName -eq $fixture -and
+        $dir.Parent.FullName -eq $tmpRoot.TrimEnd('\') -and !$dir.LinkType -and
+        !($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        foreach ($folder in @("$fixture\unit-inbox",$fixture)) {
+            if (!(Test-Path -LiteralPath $folder)) {continue}
+            $item = Get-Item -LiteralPath $folder -Force
+            if ($item.LinkType -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {continue}
+            foreach ($name in @('inbox.json','inbox.lock','bbq.sqlite3','bbq.sqlite3-journal')) {
+                $file = Join-Path $folder $name
+                if (Test-Path -LiteralPath $file -PathType Leaf) {Remove-Item -LiteralPath $file}
+            }
+            if (!(Get-ChildItem -LiteralPath $folder -Force)) { [IO.Directory]::Delete($folder) }
+        }
+    }
+}

@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "next-time-we-talk",
-  "version": "1.3.0",
-  "description": "Save local reminders in BBQ (Backburner Queue) and review them on the first submitted prompt of a new Windows Codex conversation.",
+  "version": "1.4.0",
+  "description": "Keep ideas for later, snooze them, and recall your history across local Windows Codex conversations.",
   "extensions": {
     "com.openai": {
       "hooks": "./hooks/hooks.json",
