@@ -7,9 +7,10 @@ using System.Threading;
 using System.Web.Script.Serialization;
 
 public sealed class Reminder {
-    public string id, text, origin, status, context;
+    public string id, text, origin, status, context, project;
     public long until, created, revision;
     public bool timed;
+    public override string ToString() {return text+"  /  "+project;}
 }
 // Only fixed, content-free messages from the input validator may reach the UI.
 public sealed class ReminderInputException : ArgumentException {
@@ -19,12 +20,12 @@ public sealed class ReminderInputException : ArgumentException {
 public sealed partial class Inbox {
     internal readonly Db db;
     internal Inbox(Db connection) { db = connection; }
-    internal const string Columns = "id,text,origin,status,context,until,created,revision,timed";
+    internal const string Columns = "id,text,origin,status,context,until,created,revision,timed,(SELECT label FROM projects WHERE pid=items.project_id)";
     internal static Reminder FromRow(object[] row) {
         return new Reminder {
             id = (string)row[0], text = (string)row[1], origin = (string)row[2],
             status = (string)row[3], context = (string)row[4], until = (long)row[5],
-            created = (long)row[6], revision = (long)row[7], timed = (long)row[8] != 0
+            created = (long)row[6], revision = (long)row[7], timed = (long)row[8] != 0, project = (string)row[9] ?? Loose
         };
     }
 
@@ -55,16 +56,17 @@ public sealed partial class Inbox {
         return null;
     }
 
-    public Reminder Save(string value, string session) {
+    public Reminder Save(string value, string session, string project=null) {
         string error = InputError(value);
         if (error != null) throw new ReminderInputException(error);
         string text = value.Trim();
         long now = DateTime.UtcNow.Ticks;
-        var matches = db.Rows("SELECT id FROM items WHERE text=? ORDER BY (status='pending') DESC,created DESC LIMIT 1",text);
+        string pid=ProjectId(project,session,true);
+        var matches = db.Rows("SELECT id FROM items WHERE text=? AND project_id IS ? ORDER BY (status='pending') DESC,created DESC LIMIT 1",text,pid);
         string id;
         if (matches.Count == 0) {
             id = Guid.NewGuid().ToString("N");
-            db.Exec("INSERT INTO items(id,text,origin,created) VALUES(?,?,?,?)",id,text,session,now);
+            db.Exec("INSERT INTO items(id,text,origin,created,project_id) VALUES(?,?,?,?,?)",id,text,session,now,pid);
         } else {
             id = (string)matches[0][0];
             db.Exec("UPDATE items SET status='pending',origin=?,until=0,timed=0,last_offer=0,revision=revision+1 WHERE id=?",session,id);
@@ -179,6 +181,7 @@ static class Store {
             db.Exec("BEGIN IMMEDIATE");
             // SQLite rolls back any uncommitted transaction on connection close.
             Initialize(db);
+            Inbox.ProjectSchema(db);
             // Additive to v1. A missing row means notifications have never been paused.
             db.Exec("CREATE TABLE IF NOT EXISTS notification_pause (id INTEGER PRIMARY KEY CHECK(id=1), ends INTEGER NOT NULL)");
             db.Exec("CREATE TABLE IF NOT EXISTS offer_items(session TEXT, token TEXT, item TEXT, rev INTEGER, PRIMARY KEY(session,item))");

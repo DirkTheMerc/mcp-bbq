@@ -122,13 +122,85 @@ class Checks {
         Store.Run(box=>Alarm.Poll(box,deadline+1,()=>alerts++));
         Check(alerts==1,"101 simultaneous tray reminders request a single alert");
     }
+    static void DashboardChecks() {
+        var startup=new Map {{"session_id","game"},{"hook_event_name","SessionStart"},{"source","startup"},{"cwd",@"C:\Fictional\Northwind"}};
+        Hooks.Process(startup);
+        string note=Hook("UserPromptSubmit","game","BBQ: Draw the harbor at dusk");
+        Check(note.Contains("saved") && !note.Contains("Northwind"),"workspace labels stay out of hook instructions");
+        var first=Store.List().Single();
+        Check(first.project=="Northwind","direct hook capture inherits project");
+        var other=Store.Run(box=>box.SaveDetails("Draw the harbor at dusk","game",null,null,null,"Island Atlas"));
+        var saved=Store.Run(box=>box.SaveDetails("Draw the harbor at dusk","game","Try a softer palette for the water and the lighthouse.",null));
+        Check(first.id!=other.id && first.id==saved.id && saved.revision==2,"renewals and duplicates stay project scoped");
+        var loose=Store.Run(box=>box.SaveDetails("Pick up the field recorder","game",null,null,null,Inbox.Loose));
+        var cross=Store.Run(box=>box.Move(other.id,other.revision,"Studio",null));
+        bool stale=false;
+        try {Store.Run(box=>box.Move(other.id,other.revision,"Archive",null));} catch(ReminderInputException){stale=true;}
+        Check(stale && cross.project=="Studio" && loose.project==Inbox.Loose,"move, stale protection and unclassified override");
+        Store.Run(box=>box.Update(cross.id,cross.revision,"dismiss",null,null,null));
+        Store.Run(box=>box.Save("Build the lighthouse animation","game"));
+        Store.Run(box=>box.SaveDetails("Test the ferry route",null,null,DateTime.UtcNow.AddHours(2).ToString("o"),null,"Northwind"));
+        Store.Run(box=>box.Save("Choose a typeface for the trail map",null,"Island Atlas"));
+        Store.Run(box=>box.Save("Check the coastline labels",null,"Island Atlas"));
+        var all=Store.Run(box=>box.Summary());
+        Check(all.Length==3 && all.Sum(x=>x.count)==6 && all.Single(x=>x.project=="Northwind").count==3 &&
+            Store.Run(box=>box.Search(null,"pending",null,null,null,0,10,"Island Atlas")).Length==2,
+            "project summary counts include snoozed, exclude archived, support filtering");
+        startup["session_id"]="new";
+        Hooks.Process(startup);
+        var request=Hook("UserPromptSubmit","new","ok just show me in the dashboard");
+        Check(request.Contains("open_dashboard") && !request.Contains("get_offer") && !request.Contains("Offer:") &&
+            !request.Contains("Northwind"),"dashboard request skips opening offer and queue reads");
+        startup["session_id"]="more";
+        Hooks.Process(startup);
+        var offered=Hook("UserPromptSubmit","more");
+        var page=Read("more",Token(offered),0);
+        Check(page.total==5 && page.items.Take(2).Any(t=>t.id==first.id),"new chat prioritizes current project");
+        Check(Dashboard.Reference(saved)=="BBQ item "+saved.id,"copy reference contains only opaque identity");
+        startup["session_id"]="reference";
+        Hooks.Process(startup);
+        string single=Hook("UserPromptSubmit","reference",Dashboard.Reference(saved));
+        Check(single.Contains("get_reminder") && !single.Contains("get_offer") && !single.Contains("Offer:"),
+            "pasted reference requests only one topic even on a first prompt");
+        var launch=Dashboard.LaunchCommand();
+        Check(!launch.UseShellExecute && launch.FileName==System.Windows.Forms.Application.ExecutablePath &&
+            launch.Arguments=="dashboard","local dashboard launch uses only this executable and a fixed argument");
+        System.Windows.Forms.Application.EnableVisualStyles();
+        using (var host=new System.Windows.Forms.Panel())
+        using (var view=new Dashboard()) {
+            // A visible child of an unhosted panel can render without a desktop window.
+            view.TopLevel=false;
+            view.FormBorderStyle=System.Windows.Forms.FormBorderStyle.None;
+            host.Size=view.Size;
+            host.Controls.Add(view);
+            host.CreateControl();
+            view.Visible=true;
+            view.Reload(first.id);
+            using (var bmp=new System.Drawing.Bitmap(view.Width,view.Height)) {
+                view.DrawToBitmap(bmp,new System.Drawing.Rectangle(0,0,view.Width,view.Height));
+                bmp.Save(Path.Combine(Environment.GetEnvironmentVariable("NTWT_TEST_HOME"),"dashboard-preview.png"));
+            }
+            view.UpdateTopic("snooze");
+            Check(Store.Run(box=>box.Get(first.id)).until>DateTime.UtcNow.Ticks,"dashboard snoozes selected topic");
+            view.UpdateTopic("accept");
+            Check(Store.Run(box=>box.Get(first.id)).status=="used","dashboard done moves selected topic to history");
+            view.Close();
+        }
+        startup["session_id"]="separate";
+        startup["cwd"]=@"C:\Elsewhere\Northwind";
+        Hooks.Process(startup);
+        Check(Store.Run(box=>box.Save("Different root","separate")).project!="Northwind","same folder names across roots stay separate");
+    }
+    [STAThread]
     static int Main(string[] args) {
-        if (args.Length != 1) return 2;
-        string path = Path.Combine(args[0],"unit-inbox");
+        bool dashboard=args.Length==2 && args[1]=="dashboard";
+        if (args.Length != 1 && !dashboard) return 2;
+        string path = Path.Combine(args[0],dashboard?"dashboard-inbox":"unit-inbox");
         if (Directory.Exists(path)) return 2;
         Directory.CreateDirectory(path);
         Environment.SetEnvironmentVariable("NTWT_TEST_HOME",path);
         try {
+            if (dashboard) {DashboardChecks(); return 0;}
             var legacy = Path.Combine(path,"inbox.json");
             File.WriteAllText(legacy,"{malformed");
             bool failed = false;

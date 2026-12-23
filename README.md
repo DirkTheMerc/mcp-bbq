@@ -17,9 +17,19 @@ Keep an idea for a later conversation without changing what you're working on. B
 
 In a new chat, BBQ asks Codex whether you want to discuss the saved idea here or continue your original request. In a returning chat, it offers to open a separate conversation instead. **Both menus ask Codex to wait for your decision before starting work.** Reply “2” or “not right now” to snooze the offered list for two hours and continue the original request without repeating it.
 
-**One heads-up for the whole list.** BBQ gives Codex the total and the top three topics. Say “show more” to see the next seven, then ten at a time. Timed topics come first by deadline, followed by the oldest untimed ideas. You can choose a specific topic or snooze the entire list, including pages you haven't opened. Topics added after the offer stay separate.
+**One heads-up for the whole list.** BBQ gives Codex the total and the top three topics. Say “show more” to see the next seven, then ten at a time. Timed topics come first by deadline. For untimed topics the current project comes first, then other projects, oldest first in each group. You can choose a specific topic or snooze the entire list, including pages you haven't opened. Topics added after the offer stay separate.
 
-**Version 1.4.2 is a source preview.** A live Codex chat demonstrated the two-choice opening with 1.4.1. Grouped offers still need live confirmation. Codex decides how to follow the hook instructions and when to call tools. Visible delivery and an enforced pause cannot be guaranteed.
+**Version 1.5.0 is a Windows source preview.** A live Codex chat demonstrated the two-choice opening with 1.4.1. Grouped offers still need live confirmation. Codex decides how to follow the hook instructions and when to call tools. Visible delivery and an enforced pause cannot be guaranteed.
+
+## Open the dashboard
+
+Say **“Show me the BBQ dashboard”** in a local Codex chat or CLI with the plugin enabled. The model can call `open_dashboard` with no arguments. Its response carries just a launch flag. It cannot tell whether the window appeared. To skip model calls entirely, run the executable with the `dashboard` argument on the same Windows desktop.
+
+Browse projects, search topics and notes, add or move work, snooze for two hours, mark items used with Done, archive them or restore them from history. **Copy reference** puts only the selected ID with a BBQ prefix on the clipboard. Paste it into chat to discuss one item. Its text and recent history can then enter the conversation. A dashboard request doesn't remove text already in chat.
+
+**Project assignment** uses the current local Windows working folder when the hook supplies a usable `cwd`. BBQ stores the folder name and a hash of its normalized path. A folder is a hint. Different folders, renames and worktrees can produce separate projects. A path hash is not a secret. Existing records stay Uncategorized until moved. Model-assisted captures can specify a project or choose Uncategorized for unrelated topics. Direct capture uses the folder default. Identical text in separate projects stays separate.
+
+The MCP tools `get_queue_summary`, `move_reminder` and the `project` filter on list and search support chat-only clients. Opening the window requires the Windows desktop running the MCP server. Remote clients cannot display that window on a different machine.
 
 ## Try it
 
@@ -96,7 +106,8 @@ If no reminder appears, check both approvals and ask “What's on the BBQ?” to
 
 ```powershell
 $app = Join-Path $stage 'plugins\next-time-we-talk\Talk.exe'
-& $app          # Browse and manage pending topics
+& $app dashboard  # Project dashboard, no model call
+& $app            # Classic inbox
 & $app alarm    # Optional notification area icon
 ```
 
@@ -117,6 +128,8 @@ The MCP server runs over standard input and output with `Talk.exe mcp`. It expos
 > <strong><ins>After an upgrade or rollback, check both hook approvals again.</ins></strong> Follow [Approve both hooks](#approve-both-hooks) for the package now installed, then open a new chat.
 
 BBQ stores local history in `%LOCALAPPDATA%\NextTimeWeTalk\bbq.sqlite3`. The queue is shared across local projects for the Windows account. A trusted prompt hook receives user prompts across projects. The plugin stores captured topics, context, session IDs and activity, rather than full chat transcripts. Data is not encrypted by BBQ. Topics read through MCP can enter the model conversation. Avoid saving secrets. Dismissal is reversible and does not erase history.
+
+**Upgrading to 1.5.0** — back up the latest database privately first. BBQ adds project tables and a nullable project ID to items on first use. Older versions ignore these groups and can renew the wrong identically worded topic across projects. Avoid mixed writers. A rollback leaves the new data in place.
 
 **Upgrading from 1.4.1** — keep your current database. The first use adds tables for the most recent offer per conversation and short-lived capture tokens. A package rollback leaves those tables in place. Reopen clients together so the hooks and MCP server understand the same tool names.
 

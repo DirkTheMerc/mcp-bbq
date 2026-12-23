@@ -70,12 +70,12 @@ public sealed partial class Inbox {
         if (row != null) db.Exec("UPDATE sessions SET last=? WHERE id=? AND last=?",row[0],session,row[1]);
     }
 
-    public Reminder SaveDetails(string text, string session, string context, string until, string capture=null) {
+    public Reminder SaveDetails(string text, string session, string context, string until, string capture=null,string project=null) {
         CheckSession(session);
         if (context != null && InputError(context) != null)
             throw new ReminderInputException("Context must be a single line of up to 500 UTF-16 units.");
         long due = until == null ? 0 : FutureTime(until);
-        var item = Save(text,session);
+        var item = Save(text,session,project);
         db.Exec("UPDATE items SET context=coalesce(?,context),until=?,timed=? WHERE id=?",
             context == null ? null : context.Trim(), due, due == 0 ? 0L : 1L, item.id);
         PreserveClock(session,capture);
@@ -87,7 +87,9 @@ public sealed partial class Inbox {
         string token = Guid.NewGuid().ToString("N");
         db.Exec("DELETE FROM offer_items WHERE session=?",session);
         int count = db.Exec("INSERT INTO offer_items(session,token,item,rev) " +
-            "SELECT ?,?,id,revision FROM items WHERE status='pending' AND until<=? AND id<>?",session,token,now,saved);
+            "SELECT ?,?,id,revision FROM items WHERE status='pending' AND until<=? AND id<>? " +
+            "ORDER BY timed DESC,until,CASE WHEN project_id=? THEN 0 ELSE 1 END,created,id",
+            session,token,now,saved,ProjectId(null,session,false));
         if (count == 0) return null;
         db.Exec("INSERT OR REPLACE INTO offers(session,item,revision,at) SELECT session,item,rev,? FROM offer_items WHERE session=?",now,session);
         db.Exec("INSERT INTO activity(item,kind,session,at) SELECT item,'offered',session,? FROM offer_items WHERE session=?",now,session);
@@ -105,7 +107,7 @@ public sealed partial class Inbox {
 
     internal Reminder[] ReadOffer(string session, string token, int offset, int limit) {
         return db.Rows("SELECT " + Columns + " FROM items JOIN offer_items ON id=item " +
-            "WHERE session=? AND token=? ORDER BY timed DESC,until,created,id LIMIT ? OFFSET ?",session,token,limit,offset)
+            "WHERE session=? AND token=? ORDER BY offer_items.rowid LIMIT ? OFFSET ?",session,token,limit,offset)
             .Select(FromRow).ToArray();
     }
 
@@ -131,13 +133,17 @@ public sealed partial class Inbox {
 
     // Time and action predicates must apply to the same historical event.
     public Reminder[] Search(string query, string status, string since, string before,
-                             string kind, int offset, int limit) {
+                             string kind, int offset, int limit,string project=null) {
         // Allow one extra row for MCP pagination lookahead.
         if (offset < 0 || limit < 1 || limit > 51 || (query != null && query.Length > 500)
             || (kind != null && kind.Length > 32))
             throw new ReminderInputException("Invalid search or page size.");
         var args = new List<object>();
         string sql = "SELECT " + Columns + " FROM items WHERE 1=1";
+        if (project!=null) {
+            sql += " AND project_id IS ?";
+            args.Add(ProjectId(project,null,false));
+        }
         if (status != null && status != "all") {
             if (status != "pending" && status != "used" && status != "dismissed")
                 throw new ReminderInputException("Unknown status.");
@@ -181,7 +187,7 @@ public sealed partial class Inbox {
                 string error = InputError(text);
                 if (error != null) throw new ReminderInputException(error);
                 r.text = text.Trim();
-                if (db.Rows("SELECT id FROM items WHERE text=? AND id<>? AND status='pending' LIMIT 1",r.text,id).Count != 0)
+                if (db.Rows("SELECT id FROM items WHERE text=? AND id<>? AND status='pending' AND project_id IS ? LIMIT 1",r.text,id,ProjectId(r.project,null,false)).Count != 0)
                     throw new ReminderInputException("A pending reminder already has this wording.");
                 break;
             default: throw new ReminderInputException("Unknown action.");

@@ -126,22 +126,36 @@ Confirm-Check ($end.until -ge $begin.AddHours(2) -and $end.until -le [datetime]:
 $null = Invoke-Tool snooze_offer @{session='group';offer=$offer.offer} -expectError
 $null = Invoke-Tool get_offer @{session='group';offer=$offer.offer} -expectError
 Confirm-Check ((Invoke-Tool get_reminder @{id=$due.id}).revision -eq $applied.revision) 'no replay'
+$tools=(Invoke-BBQ mcp @{jsonrpc='2.0';id=1;method='tools/list'}).result.tools
+$open=$tools | Where-Object name -eq open_dashboard
+Confirm-Check ($open.name -eq 'open_dashboard' -and !$open.annotations.readOnlyHint -and !$open.inputSchema.additionalProperties -and $open.inputSchema.properties.Count -eq 0) 'discover dashboard without file or command parameters'
+$null=Invoke-Tool open_dashboard @{path='not-permitted'} -expectError
+$topic=Invoke-Tool save_reminder @{text='Fictional map reference';project='Island Atlas'}
+$overview=Invoke-Tool get_queue_summary @{}
+$topics=Invoke-Tool list_reminders @{project='Island Atlas'}
+Confirm-Check (($overview.groups | Where-Object project -eq 'Island Atlas').count -eq 1 -and !($overview | ConvertTo-Json -Depth 6).Contains('Fictional map reference') -and $topics.items[0].id -eq $topic.id) 'MCP summary omits topic text and project filter works'
+$move=Invoke-Tool move_reminder @{id=$topic.id;revision=$topic.revision;project='Studio'}
+$null=Invoke-Tool move_reminder @{id=$topic.id;revision=$topic.revision;project='Wrong'} -expectError
+Confirm-Check ((Invoke-Tool get_reminder @{id=$topic.id}).project -eq 'Studio' -and $move.revision -gt $topic.revision) 'MCP moves selected revision only'
 $test = "$stage\Checks.exe"
 $files = @(Get-ChildItem -LiteralPath "$PSScriptRoot\src" -Filter '*.cs' | ForEach-Object FullName)
 & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /noconfig /nologo /target:exe /main:Checks /platform:x64 /codepage:65001 /r:System.dll /r:System.Core.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/out:$test" $files "$PSScriptRoot\tests\Checks.cs"
 if ($LASTEXITCODE -ne 0) {throw 'Checks did not compile.'}
 & $test $fixture
 if ($LASTEXITCODE -ne 0) {throw 'Queue checks failed.'}
+& $test $fixture dashboard
+if ($LASTEXITCODE -ne 0) {throw 'Dashboard checks failed.'}
+Copy-Item -LiteralPath "$fixture\dashboard-inbox\dashboard-preview.png" -Destination "$stage\dashboard-preview.png"
 } finally {
     $dir = Get-Item -LiteralPath $fixture -Force
     if ($dir.Name -match '^bbq-check-[a-f0-9]{32}$' -and $dir.FullName -eq $fixture -and
         $dir.Parent.FullName -eq $tmpRoot.TrimEnd('\') -and !$dir.LinkType -and
         !($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-        foreach ($folder in @("$fixture\unit-inbox",$fixture)) {
+        foreach ($folder in @("$fixture\unit-inbox","$fixture\dashboard-inbox",$fixture)) {
             if (!(Test-Path -LiteralPath $folder)) {continue}
             $item = Get-Item -LiteralPath $folder -Force
             if ($item.LinkType -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {continue}
-            foreach ($name in @('inbox.json','inbox.lock','bbq.sqlite3','bbq.sqlite3-journal')) {
+            foreach ($name in @('inbox.json','inbox.lock','bbq.sqlite3','bbq.sqlite3-journal','dashboard-preview.png')) {
                 $file = Join-Path $folder $name
                 if (Test-Path -LiteralPath $file -PathType Leaf) {Remove-Item -LiteralPath $file}
             }

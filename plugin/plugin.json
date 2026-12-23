@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "next-time-we-talk",
-  "version": "1.4.2",
-  "description": "Keep ideas for later, snooze them, and recall your history across local Windows Codex conversations.",
+  "version": "1.5.0",
+  "description": "Organize ideas by project, browse your local Windows dashboard and pick up work across Codex conversations.",
   "extensions": {
     "com.openai": {
       "hooks": "./hooks/hooks.json",
@@ -10,6 +10,7 @@
         "displayName": "BBQ (Backburner Queue)",
         "shortDescription": "Reminders for your next local Codex conversation",
         "defaultPrompt": [
+          "Show me the BBQ dashboard",
           "What's in my BBQ inbox?"
         ]
       }

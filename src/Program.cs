@@ -7,6 +7,12 @@ class Program {
     [STAThread]
     static int Main(string[] args) {
         if (args.Length == 1 && args[0] == "alarm") return Alarm.Run();
+        if (args.Length == 1 && args[0] == "dashboard") {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new Dashboard());
+            return 0;
+        }
         if (args.Length == 0) {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
