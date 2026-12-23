@@ -2,6 +2,13 @@
 
 Keep an idea for a later conversation without changing what you're working on. BBQ combines two Codex hooks with a local Model Context Protocol (MCP) server for Windows.
 
+> [!IMPORTANT]
+> <strong><ins>After installing or updating BBQ, review both hooks before starting a new chat.</ins></strong>
+>
+> Open **Codex Settings → Hooks → BBQ (Backburner Queue)**. Review and trust **SessionStart** and **UserPromptSubmit** if prompted. In the interactive Codex CLI, use `/hooks`.
+>
+> **Automatic reminders require both hooks.** The plugin can appear enabled and the MCP server can answer requests while automatic reminders are blocked. [See the approval and verification steps](#approve-both-hooks).
+
 > “Let's talk about simulating an FPGA in a game engine later.”
 >
 > “When should I bring it up?”
@@ -47,7 +54,18 @@ codex plugin add next-time-we-talk@next-talk-local --json
 codex plugin list --marketplace next-talk-local --json
 ```
 
-Review **SessionStart** and **UserPromptSubmit** under Codex Settings → Hooks. The original plugin ID remains for compatibility. Open a fresh local conversation after enabling them. A standalone MCP client can use the tools but needs its own integration for automatic offers.
+### Approve both hooks
+
+<strong><ins>Required for automatic reminders on first install and whenever the installed package changes.</ins></strong>
+
+1. Open **Codex Settings → Hooks** or enter `/hooks` in the interactive Codex CLI. Find **BBQ (Backburner Queue)**. The plugin ID still uses `next-time-we-talk` for compatibility.
+2. Review **SessionStart**. It receives conversation metadata and records whether the chat is new or resumed.
+3. Review **UserPromptSubmit**. It receives prompts across local projects, captures explicit requests and checks which topics are due. Trust both hooks only after reviewing the package. Confirm both are enabled with no review pending.
+4. With a pending topic that is due, open a **fresh local Codex chat**. Send an unrelated first prompt. Look for both the answer and the saved topic. A chat opened before approval can miss the startup event.
+
+Codex checks the plugin contents as well as the hook definitions. Replacing the executable, manifest or skill can require approval again even if `hooks.json` stayed identical. BBQ cannot approve its own hooks. See [Codex hook review and trust](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks).
+
+If no reminder appears, check both approvals and ask “What's on the BBQ?” to distinguish an empty or postponed queue from a missed offer. A successful manual lookup verifies MCP access only. A standalone MCP client needs its own integration for automatic offers.
 
 ### Local inbox and optional alarms
 
@@ -68,6 +86,9 @@ In-chat reminders are evaluated on user prompts. The separate tray process check
 The MCP server runs over standard input and output with `Talk.exe mcp`. It exposes `save_reminder`, `get_reminder`, `list_reminders`, `search_reminders`, `update_reminder` and `mute_session`. Updates require the current revision. Use ISO timestamps with an explicit UTC offset or Z. The model must clarify ambiguous requests and confirm a successful handoff before marking a topic used. A revision check prevents stale updates. The server cannot independently prove that a model correctly interpreted user intent or supplied the current session ID.
 
 ## Data and upgrades
+
+> [!IMPORTANT]
+> <strong><ins>After an upgrade or rollback, check both hook approvals again.</ins></strong> Follow [Approve both hooks](#approve-both-hooks) for the package now installed, then open a new chat.
 
 BBQ stores local history in `%LOCALAPPDATA%\NextTimeWeTalk\bbq.sqlite3`. The queue is shared across local projects for the Windows account. A trusted prompt hook receives user prompts across projects. The plugin stores captured topics, context, session IDs and activity, rather than full chat transcripts. Data is not encrypted by BBQ. Topics read through MCP can enter the model conversation. Avoid saving secrets. Dismissal is reversible and does not erase history.
 

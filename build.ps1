@@ -43,4 +43,6 @@ $hashes = [ordered]@{}
 foreach ($rel in ($files + 'Talk.exe')) { $hashes[$rel.Replace('\','/')] = (Get-FileHash -LiteralPath "$plugin\$rel").Hash }
 $hashes | ConvertTo-Json | Set-Content -LiteralPath "$stage\package.sha256.json" -Encoding UTF8
 Write-Host "Staged BBQ 1.4.0 at $stage"
+Write-Host 'REQUIRED after install or update: Codex Settings > Hooks > BBQ (or /hooks in Codex CLI).' -ForegroundColor Yellow
+Write-Host 'Review SessionStart and UserPromptSubmit. Confirm both are trusted before opening a new chat.' -ForegroundColor Yellow
 Write-Output $stage
