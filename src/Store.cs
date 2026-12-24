@@ -187,6 +187,7 @@ static class Store {
             // Additive to v1. A missing row means notifications have never been paused.
             db.Exec("CREATE TABLE IF NOT EXISTS notification_pause (id INTEGER PRIMARY KEY CHECK(id=1), ends INTEGER NOT NULL)");
             db.Exec("CREATE TABLE IF NOT EXISTS offer_items(session TEXT, token TEXT, item TEXT, rev INTEGER, PRIMARY KEY(session,item))");
+            db.Exec("CREATE TABLE IF NOT EXISTS offer_requests(session TEXT PRIMARY KEY,token TEXT NOT NULL,can_park INTEGER NOT NULL,item TEXT,rev INTEGER)");
             db.Exec("CREATE TABLE IF NOT EXISTS capture_clock(session TEXT PRIMARY KEY, token TEXT, previous INTEGER, submitted INTEGER)");
             T result = action(new Inbox(db));
             db.Exec("COMMIT");

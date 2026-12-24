@@ -82,10 +82,46 @@ public sealed partial class Inbox {
         return Get(item.id);
     }
 
+    // Only attach notes to a still-current direct capture. Never renew or retime it.
+    internal Reminder AddContext(string session,string id,long revision,string context) {
+        if (InputError(context)!=null || db.Exec("UPDATE items SET context=?,revision=revision+1 WHERE id=? AND origin=? AND revision=? AND status='pending' AND context IS NULL",
+            context.Trim(),id,session,revision)!=1)
+            throw new ReminderInputException("No notes added. Check the capture, its revision and the one-line context.");
+        db.Exec("INSERT INTO activity(item,kind,session,at) VALUES(?,'context',?,?)",id,session,DateTime.UtcNow.Ticks);
+        return Get(id);
+    }
+
+    // No prompt is copied by the hook. The model supplies a project and a safe summary
+    // for this opening only. A duplicate must never renew someone else's topic.
+    internal Reminder ParkRequest(string session,string token,string project,string text,string context) {
+        CheckOffer(session,token,DateTime.UtcNow.Ticks);
+        if (db.Exec("UPDATE offer_requests SET can_park=0 WHERE session=? AND token=? AND can_park=1 AND item IS NULL",session,token)!=1)
+            throw new ReminderInputException("This opening cannot save another request.");
+        if (InputError(context)!=null || InputError(text)!=null || String.IsNullOrWhiteSpace(project))
+            throw new ReminderInputException("Supply a project, a short topic and one line of context, each within its limit.");
+        string pid=ProjectId(project,session,true);
+        if (db.Rows("SELECT 1 FROM items WHERE text=? AND project_id IS ? LIMIT 1",text.Trim(),pid).Count!=0)
+            throw new ReminderInputException("A matching topic already exists. It was left unchanged.");
+        var item=SaveDetails(text,session,context,null,null,project);
+        db.Exec("UPDATE offer_requests SET item=?,rev=? WHERE session=? AND token=?",item.id,item.revision,session,token);
+        return item;
+    }
+
+    internal object ContinueRequest(string session,string token,string until) {
+        var link=db.Rows("SELECT item,rev FROM offer_requests WHERE session=? AND token=?",session,token).FirstOrDefault();
+        if (link==null) throw new ReminderInputException("No matching request-first menu. No changes made.");
+        string id=(string)link[0];
+        long end=SnoozeOffer(session,token,until,DateTime.UtcNow.Ticks);
+        // A changed or moved request rolls back the whole choice, including the snooze.
+        if (id!=null) Update(id,(long)link[1],"accept",null,null,session);
+        return new {until=new DateTime(end,DateTimeKind.Utc).ToString("o"),resumed=id};
+    }
+
     // One session snapshot. Later additions never become part of a prior choice.
     internal string Offer(string session, string saved, long now) {
         string token = Guid.NewGuid().ToString("N");
         db.Exec("DELETE FROM offer_items WHERE session=?",session);
+        db.Exec("DELETE FROM offer_requests WHERE session=?",session);
         int count = db.Exec("INSERT INTO offer_items(session,token,item,rev) " +
             "SELECT ?,?,id,revision FROM items WHERE status='pending' AND until<=? AND id<>? " +
             "ORDER BY timed DESC,until,CASE WHEN project_id=? THEN 0 ELSE 1 END,created,id",
@@ -120,6 +156,7 @@ public sealed partial class Inbox {
         if (changed != count) throw new InvalidOperationException();
         db.Exec("INSERT INTO activity(item,kind,session,at) SELECT item,'snooze',session,? FROM offer_items WHERE session=?",now,session);
         db.Exec("DELETE FROM offer_items WHERE session=?",session);
+        db.Exec("DELETE FROM offer_requests WHERE session=?",session);
         return end;
     }
 

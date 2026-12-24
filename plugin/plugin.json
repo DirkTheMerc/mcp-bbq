@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "next-time-we-talk",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Organize ideas by project, browse your local Windows dashboard and pick up work across Codex conversations.",
   "extensions": {
     "com.openai": {

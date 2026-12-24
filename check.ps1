@@ -58,21 +58,22 @@ $null = Invoke-Hook other '' startup
 $note = Invoke-Hook other 'hello'
 $page = Get-Offer other $note
 Confirm-Check ($page.items.id -contains $item.id -and !$note.Contains($item.id) -and !$note.Contains('#42') -and !$note.Contains('Legacy topic')) 'only opaque list reference and trusted instructions in new chat'
-function Confirm-Opening([string]$note,[string]$first) {
+function Confirm-Opening([string]$note,[string]$where) {
     $lead = $note.IndexOf('Pause the original request')
-    $question = $note.IndexOf("What would you like to do?`n1. **$first**")
-    $later = $note.IndexOf("`n2. **Keep it for later**")
-    $wait = $note.IndexOf('STOP after option 2 and wait')
-    Confirm-Check ($lead -ge 0 -and $question -gt $lead -and $later -gt $question -and $wait -gt $later -and !$note.Contains('without waiting')) "ask and wait before starting work ($first)"
+    $first = $note.IndexOf("What would you like to do?`n1. **Continue your request**")
+    $second = $note.IndexOf("`n2. **Explore BBQ**")
+    $third = $note.IndexOf("`n3. **Open the BBQ dashboard**")
+    $wait = $note.IndexOf('STOP after option 3 and wait')
+    Confirm-Check ($lead -ge 0 -and $first -gt $lead -and $second -gt $first -and $third -gt $second -and $wait -gt $third -and $note.Contains($where) -and $note.Contains('park_request') -and !$note.Contains('without waiting')) "request first, saved topics ($where), dashboard, wait"
 }
-Confirm-Opening $note 'Discuss now'
+Confirm-Opening $note 'discuss here'
 $null = Invoke-Hook creative '' startup
 $creative = Invoke-Hook creative 'Write a song about two travelers.'
-Confirm-Opening $creative 'Discuss now'
+Confirm-Opening $creative 'discuss here'
 Confirm-Check (!(Invoke-Hook creative 'Write a second verse.').Contains('Offer:')) 'creative follow-up does not repeat the offer'
 $note = Invoke-Hook returning 'continue'
 Confirm-Check ((Get-Offer returning $note).items.id -contains $item.id -and !$note.Contains('**Discuss now**')) 'two-hour return'
-Confirm-Opening $note 'Start a new chat'
+Confirm-Opening $note 'for a new chat'
 $null = Invoke-Hook other 'silence notifications in this session'
 $null = Invoke-Tool mute_session @{session='other';muted=$true}
 $time = [DateTime]::UtcNow.AddHours(5).ToString('o')
@@ -128,7 +129,7 @@ $null = Invoke-Tool get_offer @{session='group';offer=$offer.offer} -expectError
 Confirm-Check ((Invoke-Tool get_reminder @{id=$due.id}).revision -eq $applied.revision) 'no replay'
 $tools=(Invoke-BBQ mcp @{jsonrpc='2.0';id=1;method='tools/list'}).result.tools
 $hello=Invoke-BBQ mcp @{jsonrpc='2.0';id=1;method='initialize';params=@{protocolVersion='2025-06-18'}}
-Confirm-Check ($hello.result.serverInfo.version -eq '1.6.0' -and $hello.result.instructions.Contains('get_chat_analysis_guide')) 'MCP initialize explains Analyze Chats'
+Confirm-Check ($hello.result.serverInfo.version -eq '1.7.0' -and $hello.result.instructions.Contains('get_chat_analysis_guide')) 'MCP initialize explains Analyze Chats'
 $guideTool=$tools | Where-Object name -eq get_chat_analysis_guide
 $beforeReview=(Get-FileHash "$fixture\bbq.sqlite3").Hash
 $guide=Invoke-Tool get_chat_analysis_guide @{}
@@ -156,6 +157,62 @@ Confirm-Check (($overview.groups | Where-Object project -eq 'Island Atlas').coun
 $move=Invoke-Tool move_reminder @{id=$topic.id;revision=$topic.revision;project='Studio'}
 $null=Invoke-Tool move_reminder @{id=$topic.id;revision=$topic.revision;project='Wrong'} -expectError
 Confirm-Check ((Invoke-Tool get_reminder @{id=$topic.id}).project -eq 'Studio' -and $move.revision -gt $topic.revision) 'MCP moves selected revision only'
+# Exercise the three-choice menu over the real stdio protocol. No external model.
+Confirm-Check ($tools.name -contains 'park_request' -and $tools.name -contains 'continue_request' -and $hello.result.instructions.Contains('open decision') -and ($tools | Where-Object name -eq save_reminder).inputSchema.properties.context.description.Contains('background')) 'capture guidance available at MCP startup and tool discovery'
+$null=Invoke-Hook notes '' startup
+$literal=Invoke-Hook notes 'BBQ: Choose a carrier'
+$saved=Invoke-Tool search_reminders @{query='Choose a carrier'}
+$entry=$saved.items[0]
+$fields=@{id=$entry.id;revision=$entry.revision;session='notes';context='Background Northwind. Known route A7. Decide between road and rail.'}
+$null=Invoke-Tool add_capture_context ($fields+@{extra=1}) -expectError
+$enriched=Invoke-Tool add_capture_context $fields
+$null=Invoke-Tool add_capture_context $fields -expectError
+$detail=Invoke-Tool get_reminder @{id=$entry.id}
+Confirm-Check ($literal.Contains('add_capture_context') -and $literal.Contains($entry.id) -and $detail.context -ceq $fields.context -and $detail.sourceSession -eq 'notes' -and $enriched.revision -eq $entry.revision+1) 'direct capture enriched once without repeating save'
+$ref=Invoke-Hook notes 'Remind me next time we talk about this'
+Confirm-Check ($ref.Contains('save_reminder') -and $ref.Contains('open decision') -and !$ref.Contains('BBQ saved') -and !(Invoke-Tool search_reminders @{query='about this'}).items.Count) 'resolve pronoun instead of storing a placeholder'
+$null=Invoke-Hook water '' startup
+$opening=Invoke-Hook water 'Plan a bottled water business, distribution and supply chain.'
+$snapshot=Get-Offer water $opening
+$park=@{session='water';offer=$snapshot.offer;project='Bottled water';text='Plan a bottled water business';context='Include distribution and supply chain. Next step is a concept.'}
+$null=Invoke-Tool park_request (@{}+$park+@{extra='bad'}) -expectError
+$wrong=$park.Clone();$wrong.session='notes'
+$null=Invoke-Tool park_request $wrong -expectError
+$parked=Invoke-Tool park_request $park
+$null=Invoke-Tool park_request $park -expectError
+$same=Get-Offer water $opening
+$held=Invoke-Tool get_reminder @{id=$parked.id}
+Confirm-Check (!$opening.Contains('bottled water') -and !$opening.Contains('Northwind') -and $held.status -eq 'pending' -and $held.context -ceq $park.context -and $held.project -ceq $park.project -and $held.sourceSession -eq 'water' -and $same.total -eq $snapshot.total -and $same.items.id -notcontains $held.id) 'one project before the choice, outside the original snapshot, no data in hook'
+Confirm-Check ($same.items.id -contains $entry.id -and !($same | ConvertTo-Json -Depth 6).Contains('Northwind') -and !$same.items[0].ContainsKey('context')) 'offer omits detailed context, available on selection'
+$choice2=Invoke-Hook water '2'
+$choice3=Invoke-Hook water '3'
+Confirm-Check ($choice2.Contains('2 means explore BBQ, never snooze') -and $choice3.Contains('3 means open_dashboard only') -and (Invoke-Tool get_reminder @{id=$held.id}).status -eq 'pending' -and (Invoke-Tool get_reminder @{id=$entry.id}).revision -eq $enriched.revision) 'discussion and dashboard hints preserve both projects'
+$null=Invoke-Hook duplicate '' startup
+$dup=Get-Offer duplicate (Invoke-Hook duplicate 'Plan water')
+$attempt=$park.Clone();$attempt.session='duplicate';$attempt.offer=$dup.offer
+$null=Invoke-Tool park_request $attempt -expectError
+$null=Invoke-Hook duplicate 'different turn'
+$attempt.text='Too late'
+$null=Invoke-Tool park_request $attempt -expectError
+Confirm-Check ((Invoke-Tool get_reminder @{id=$held.id}).revision -eq $held.revision) 'duplicate and late parking do not renew topics'
+$null=Invoke-Hook changed '' startup
+$changed=Get-Offer changed (Invoke-Hook changed 'Develop a new proposal')
+$changedPark=Invoke-Tool park_request @{session='changed';offer=$changed.offer;project='Atlas';text='Pilot';context='Trial run'}
+$null=Invoke-Tool move_reminder @{id=$changedPark.id;revision=$changedPark.revision;project='Studio'}
+$null=Invoke-Tool continue_request @{session='changed';offer=$changed.offer} -expectError
+Confirm-Check ((Invoke-Tool get_reminder @{id=$entry.id}).revision -eq $enriched.revision -and (Invoke-Tool get_reminder @{id=$changedPark.id}).status -eq 'pending') 'concurrent change to parked idea rolls back entire choice'
+$choice1=Invoke-Hook water '1'
+$resume=Invoke-Tool continue_request @{session='water';offer=$snapshot.offer}
+$null=Invoke-Tool continue_request @{session='water';offer=$snapshot.offer} -expectError
+Confirm-Check ($choice1.Contains('continue_request') -and $resume.resumed -eq $held.id -and (Invoke-Tool get_reminder @{id=$held.id}).status -eq 'used' -and (Invoke-Tool get_reminder @{id=$entry.id}).until -eq $resume.until -and !(Invoke-Tool get_reminder @{id=$changedPark.id}).until) 'resume first request and snooze only original snapshot, once'
+$null=Invoke-Hook saveFirst '' startup
+$firstSave=Invoke-Hook saveFirst "Let's talk about battery recycling later."
+$priorOffer=Get-Offer saveFirst $firstSave
+$null=Invoke-Tool park_request @{session='saveFirst';offer=$priorOffer.offer;project='Batteries';text='Extra copy';context='Do not save'} -expectError
+$idea=Invoke-Tool save_reminder @{session='saveFirst';project='Batteries';text='Review battery recycling';context='Background materials. Decide a reuse route.'}
+$continued=Invoke-Tool continue_request @{session='saveFirst';offer=$priorOffer.offer}
+$ideaDetail=Invoke-Tool get_reminder @{id=$idea.id}
+Confirm-Check ($firstSave.Contains('save_reminder once') -and !$continued.resumed -and $ideaDetail.status -eq 'pending' -and !$ideaDetail.until -and $ideaDetail.context.Contains('Decide a reuse route')) 'first-turn deferral cannot be parked twice or consumed by continuing'
 $test = "$stage\Checks.exe"
 $files = @(Get-ChildItem -LiteralPath "$PSScriptRoot\src" -Filter '*.cs' | ForEach-Object FullName)
 & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /noconfig /nologo /target:exe /main:Checks /platform:x64 /codepage:65001 /r:System.dll /r:System.Core.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/out:$test" $files "$PSScriptRoot\tests\Checks.cs"

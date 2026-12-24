@@ -79,7 +79,7 @@ class Checks {
         string opening = At(submit,"many",now);
         string offer = Token(opening);
         Check(all.Length==100 && !opening.Contains("Fictional topic") && !all.Any(id=>opening.Contains(id))
-            && opening.Contains("Want to see more?") && opening.Contains("snooze all N")
+            && opening.Contains("show more") && opening.Contains("snooze all N")
             && opening.Split(new[]{"What would you like to do?"},StringSplitOptions.None).Length==2,
             "100 eligible items, one menu and one opaque reference");
         var more = At(submit,"many",now+m,"show me more");
