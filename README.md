@@ -2,6 +2,8 @@
 
 Keep an idea for a later conversation without changing what you're working on. BBQ combines two Codex hooks with a local Model Context Protocol (MCP) server for Windows.
 
+[How a bottled water idea changed BBQ](docs/JOURNEY.md) · [Changelog](CHANGELOG.md) · [Design decisions](docs/DECISIONS.md) · [Field tests](docs/FIELD-TESTS.md)
+
 > [!IMPORTANT]
 > <strong><ins>After installing or updating BBQ, review both hooks before starting a new chat.</ins></strong>
 >
@@ -33,7 +35,7 @@ Choice 1 moves only the newly parked idea to used history and resumes the origin
 
 **One heads-up for the whole list.** BBQ gives Codex the total and the top three topics. Say “show more” to see the next seven, then ten at a time. Timed topics come first by deadline. For untimed topics the current project comes first, then other projects, oldest first in each group. You can choose a specific topic or snooze the entire list, including pages you haven't opened. Topics added after the offer stay separate.
 
-**Version 1.7.0 is a Windows source preview.** A live 1.6.0 chat retrieved a grouped offer, displayed three topics and offered two choices. The three-choice flow has hook and MCP checks. Live model behavior still needs confirmation. Codex decides whether to follow the instructions and call tools. Confirm the save receipt before relying on an entry.
+**Version 1.7.0 is a Windows source preview.** A [live Windows CLI test](docs/FIELD-TESTS.md#lantern-loop) verified the three-choice opening and read back the saved project after one tool received permission. Ordinary desktop capture still needs a separate check. Codex decides whether to follow the instructions and call tools. Confirm the save receipt before relying on an entry.
 
 ## Analyze Chats
 
@@ -146,6 +148,17 @@ Editing this README or the build instructions outside the installed package does
 
 If no reminder appears, check both approvals and ask “What's on the BBQ?” to distinguish an empty or postponed queue from a missed offer. A successful manual lookup verifies MCP access only. A standalone MCP client needs its own integration for automatic offers.
 
+### Optional unattended capture
+
+Hook trust and MCP write approval are separate. If a noninteractive client reports that interactive approval is unavailable, it can still read the list while failing to save the new project. For the local marketplace above, users who want unattended capture can add this [individual tool policy](https://developers.openai.com/plugins/build/plugins#configure-installed-server-policy) to their Codex `config.toml` and start a fresh chat.
+
+```toml
+[plugins."next-time-we-talk@next-talk-local".mcp_servers.reminders.tools.park_request]
+approval_mode = "approve"
+```
+
+This allows the assistant to save a project summary before you answer the menu. It may misjudge what to save. The setting grants no additional permission to other tools, including `continue_request`. Leave it out to keep the existing approval behavior. To undo a new override, remove only the table and setting above. If you edited an existing policy, restore its earlier value. [Why we scoped it this way](docs/DECISIONS.md#adr-007)
+
 ### Local inbox and optional alarms
 
 ```powershell
@@ -193,3 +206,12 @@ BBQ stores local history in `%LOCALAPPDATA%\NextTimeWeTalk\bbq.sqlite3`. The que
 **Rollback** — stop the new clients and tray process, preserve the current database, and restore only the older package. Version 1.3.0 reads the previous JSON snapshot and cannot see later SQLite changes. Do not overwrite the latest data with an old backup. There is no automatic reverse migration or reconciliation.
 
 This repository contains source and packaging definitions only. It includes no personal queue, signed-in profile, binary release or Skydive integration.
+
+## Keeping the project history current
+
+Before publishing a version, review these four questions. Keep private transcripts, local identifiers and personal queue contents out of the repository.
+
+- **What changed for users?** Update the [changelog](CHANGELOG.md) with the manifest version, changed behavior and any migration steps.
+- **What tradeoff did we make?** Add a [decision record](docs/DECISIONS.md) for a consequential choice or reversal. Link the earlier decision if it changed.
+- **What did we actually observe?** Record important [field tests](docs/FIELD-TESTS.md), including failed attempts and remaining gaps. Update the verification statement above.
+- **Did this change the purpose of BBQ?** Add a chapter to the [journey](docs/JOURNEY.md) when a real example explains a turning point.
