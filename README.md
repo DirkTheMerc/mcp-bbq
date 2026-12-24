@@ -2,6 +2,27 @@
 
 **Save an idea without interrupting what you're working on.** BBQ is a Windows plugin for Codex. It keeps a local list of unfinished ideas and can bring them back when you start another conversation.
 
+## TL;DR — Get started
+
+**Already installed?** Tell Codex `BBQ: Try player trading in my game`. Then say `Show me the BBQ dashboard` to verify the save. Start a **new chat** and send a message to see whether Codex brings it back.
+
+**First install only** · [Upgrading?](#changing-versions)
+
+On 64-bit Windows with the Codex CLI and [build prerequisites](#build-on-windows), choose **Code → Download ZIP** on GitHub. Extract it to a folder you'll keep. Open **PowerShell 7** beside `build.ps1` and run these lines in order. Stop on any error.
+
+```powershell
+$stage = ./build.ps1 -StageOnly
+codex plugin marketplace add "$stage"
+codex plugin add next-time-we-talk@next-talk-local --json
+```
+
+> [!IMPORTANT]
+> <strong><ins>Check both hooks after every install or update.</ins></strong> Open **Codex Settings → Hooks → BBQ** or enter `/hooks` in the interactive CLI. [Review and trust](#approve-both-hooks) **SessionStart** and **UserPromptSubmit** for automatic reminders. The second sees prompts across projects. [BBQ stores notes unencrypted on this PC.](#data-and-upgrades)
+>
+> Open a fresh chat and try the two prompts above. Keep the extracted folder, including `artifacts/`.
+
+## How it works in a conversation
+
 Imagine you're fixing a bug in a game. Halfway through, you realize you could use the inventory system to let players trade equipment. You want to finish the fix before you explore that idea.
 
 > **You** — Let's talk later about letting players trade equipment. Put that in BBQ and keep going with the inventory fix.
@@ -24,10 +45,7 @@ If you take the detour, the puzzle library stays in your queue. If you stick wit
 
 [Build and install](#build-on-windows) · [Try it](#try-it) · [Dashboard](#open-the-dashboard) · [Data and upgrades](#data-and-upgrades) · [How a bottled water idea changed BBQ](docs/JOURNEY.md)
 
-> [!IMPORTANT]
-> <strong><ins>Review both hooks after installing or updating BBQ.</ins></strong> Hooks let Codex tell BBQ when a chat starts and when you send a message. Open **Settings → Hooks** in the desktop app or enter `/hooks` in the interactive CLI. [Check both approvals](#approve-both-hooks) before testing a fresh chat.
->
-> Check for a successful save before relying on it. Codex can skip a tool call or need permission to write. The [live command-line test](docs/FIELD-TESTS.md#lantern-loop) verified the new opening and save after one tool received approval. Automatic project capture in an ordinary typed desktop chat still needs a separate check.
+Check for a successful save before relying on it. Codex can skip a tool call or need permission to write. The [live command-line test](docs/FIELD-TESTS.md#lantern-loop) verified the new opening and save after one tool received approval. Automatic project capture in an ordinary typed desktop chat still needs a separate check.
 
 ## Open the dashboard
 
