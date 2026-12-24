@@ -2,6 +2,8 @@
 
 **Save an idea without interrupting what you're working on.** BBQ is a Windows plugin for Codex. It keeps a local list of unfinished ideas and can bring them back when you start another conversation.
 
+**[Compare Free & Pro](FEATURES.md)** · [See the dashboard](#open-the-dashboard) · [Install BBQ](#build-on-windows)
+
 ## TL;DR — Get started
 
 **Already installed?** Tell Codex `BBQ: Try player trading in my game`. Then say `Show me the BBQ dashboard` to verify the save. Start a **new chat** and send a message to see whether Codex brings it back.
