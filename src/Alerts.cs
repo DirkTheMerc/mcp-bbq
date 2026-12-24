@@ -37,6 +37,7 @@ internal sealed partial class Dashboard {
             foreach (Control c in Controls)
                 if (c!=rail && c!=review) c.Visible=!review.Visible;
             if (!review.Visible) {
+                StyleViews();
                 empty.Visible=rows.Items.Count==0;
                 Inspect();
             }

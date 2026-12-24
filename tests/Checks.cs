@@ -153,6 +153,9 @@ class Checks {
         Drag(list,0,4*list.ItemHeight-3);
         Check(original.SequenceEqual(list.Items.Cast<Reminder>().Select(x=>x.id)),"downward drop respects insertion boundary");
         var timed=list.Items.Cast<Reminder>().Single(x=>x.timed);
+        Check(Dashboard.State(timed,timed.until-TimeSpan.FromMinutes(71).Ticks)=="In 1h 11m" &&
+            Dashboard.State(timed,timed.until)=="Due" && Dashboard.State(chosen,DateTime.UtcNow.Ticks)=="Ready",
+            "only explicitly timed items show remaining time and switch to Due at eligibility");
         list.SelectedIndex=list.Items.IndexOf(timed);
         Key(list,System.Windows.Forms.Keys.Control|System.Windows.Forms.Keys.Home);
         var current=Store.Run(b=>b.Get(timed.id));
@@ -175,6 +178,109 @@ class Checks {
         catch (ReminderInputException) {stale=true;}
         Check(stale,"stale dashboard cannot overwrite another window's order");
         view.Reload(chosen.id);
+    }
+    static void SendPoint(SortList list,int msg,int x,int y) {
+        SendMessage(list.Handle,msg,new IntPtr(msg==0x202?0:1),new IntPtr((y<<16)|(x&65535)));
+    }
+    static void ClickRow(SortList list,int index,int x) {
+        int y=list.GetItemRectangle(index).Top+list.ItemHeight/2;
+        SendPoint(list,0x201,x,y);
+        SendPoint(list,0x202,x,y);
+    }
+    static void Snapshot(Dashboard view,string name) {
+        using (var bmp=new System.Drawing.Bitmap(view.Width,view.Height)) {
+            view.DrawToBitmap(bmp,new System.Drawing.Rectangle(0,0,view.Width,view.Height));
+            bmp.Save(Path.Combine(Environment.GetEnvironmentVariable("NTWT_TEST_HOME"),name));
+        }
+    }
+    static string[] QueueOrder() {
+        return Store.Run(b=>b.DashboardTopics(false,null,"",DateTime.UtcNow.Ticks)).Select(x=>x.id).ToArray();
+    }
+    static void TestViews(Dashboard view,Reminder first,Reminder loose) {
+        var list=view.Controls.OfType<SortList>().Single();
+        var buttons=view.Controls.OfType<System.Windows.Forms.Button>();
+        var sidebar=view.Controls.OfType<System.Windows.Forms.Panel>().SelectMany(p=>p.Controls.OfType<System.Windows.Forms.ListBox>())
+            .Single(p=>p.AccessibleName=="Projects and pending counts");
+        Check(!buttons.Any(b=>b.Text.Contains("Snooze")) && buttons.Single(b=>b.Text=="Done").Enabled,
+            "footer Done is available and no snooze control remains");
+        var before=QueueOrder();
+        buttons.Single(b=>b.Text=="By project").PerformClick();
+        Check(list.Items.OfType<ProjectCount>().Count()==4 && !list.Items.OfType<Reminder>().Any(),
+            "project view opens collapsed including Uncategorized");
+        var a=(ProjectCount)list.Items[0];
+        var second=(ProjectCount)list.Items[1];
+        Drag(list,1,2);
+        Check(((ProjectCount)list.Items[0]).project==second.project && (string)sidebar.Items[1]==second.project &&
+            Store.Run(box=>box.DashboardProjects())[0].project==second.project && QueueOrder().SequenceEqual(before),
+            "project drag persists in both views without changing master order");
+        ClickRow(list,0,42);
+        var children=list.Items.OfType<Reminder>().ToArray();
+        Check(children.Length==3 && children.All(t=>t.project==second.project) &&
+            before.Where(id=>children.Any(t=>t.id==id)).SequenceEqual(children.Select(t=>t.id)),
+            "plus expands one project in master order");
+        Drag(list,0,5*list.ItemHeight-2);
+        Check(((ProjectCount)list.Items[0]).project==a.project && ((ProjectCount)list.Items[1]).project==second.project &&
+            ((Reminder)list.Items[2]).id==children[0].id && QueueOrder().SequenceEqual(before),
+            "expanded group travels with its children without changing master slots");
+        list.TopIndex=0;
+        Drag(list,1,1);
+        Check(((ProjectCount)list.Items[0]).project==second.project && list.Items[1] is Reminder,
+            "expanded group can return to the first position");
+        Drag(list,3,list.ItemHeight+1);
+        var ids=QueueOrder();
+        Check(((Reminder)list.Items[1]).id==children[2].id &&
+              ids.Where(id=>children.Any(t=>t.id==id)).First()==children[2].id &&
+              before.Select((id,i)=>children.Any(t=>t.id==id)||id==ids[i]).All(v=>v),
+            "child drag changes only sibling slots within master");
+        Snapshot(view,"projects-preview.png");
+        ClickRow(list,0,42);
+        Check(!list.Items.OfType<Reminder>().Any() && QueueOrder().SequenceEqual(ids),
+            "collapse cannot reorder the master queue");
+        buttons.Single(but=>but.Text=="Master queue").PerformClick();
+        Check(list.Items.Cast<Reminder>().Select(x=>x.id).SequenceEqual(ids) && list.SelectedIndex<0,
+            "switching back leaves master rows unselected and in order");
+        Snapshot(view,"master-preview.png");
+        sidebar.SelectedIndex=sidebar.Items.IndexOf(Inbox.Loose);
+        Check(list.Items.Count==1 && ((Reminder)list.Items[0]).id==loose.id,"single uncategorized row available");
+        int target=sidebar.Items.IndexOf(a.project);
+        var drop=list.PointToClient(sidebar.PointToScreen(new System.Drawing.Point(45,sidebar.GetItemRectangle(target).Top+18)));
+        var allPoint=list.PointToClient(sidebar.PointToScreen(new System.Drawing.Point(45,sidebar.GetItemRectangle(0).Top+18)));
+        Mouse(list,0x201,24);
+        SendPoint(list,0x200,allPoint.X,allPoint.Y);
+        SendPoint(list,0x202,allPoint.X,allPoint.Y);
+        Check(Store.Run(box=>box.Get(loose.id)).revision==loose.revision,"All projects is a view, never a move destination");
+        Mouse(list,0x201,24);
+        SendPoint(list,0x200,drop.X,drop.Y);
+        SendPoint(list,0x202,drop.X,drop.Y);
+        var moved=Store.Run(box=>box.Get(loose.id));
+        Check(moved.project==a.project && list.Items.Count==0 && moved.revision==loose.revision+1 &&
+            moved.until==loose.until && moved.status==loose.status && QueueOrder().SequenceEqual(ids),
+            "single-item sidebar drop recategorizes without moving master position");
+        sidebar.SelectedIndex=0;
+        view.Reload(null);
+        list.TopIndex=0;
+        int right=list.ClientSize.Width-55;
+        var initial=(Reminder)list.Items[0];
+        ClickRow(list,0,right);
+        Check(list.SelectedIndex==0 && Store.Run(box=>box.Get(initial.id)).status=="pending",
+            "one click on the hidden action area selects without completing");
+        view.Reload(first.id);
+        int selected=list.SelectedIndex;
+        list.TopIndex=Math.Max(0,selected-3);
+        Snapshot(view,"dashboard-preview.png");
+        ClickRow(list,selected,right);
+        Check(Store.Run(box=>box.Get(first.id)).status=="used" && list.SelectedIndex<0,
+            "only the selected row Done sends its topic to history and clears selection");
+        var historyButton=view.Controls.OfType<System.Windows.Forms.Panel>().SelectMany(p=>p.Controls.OfType<System.Windows.Forms.Button>())
+            .Single(but=>but.Text=="View history");
+        historyButton.PerformClick();
+        view.Reload(first.id);
+        ClickRow(list,list.SelectedIndex,list.ClientSize.Width-55);
+        Check(Store.Run(box=>box.Get(first.id)).status=="pending","history row Restore returns the topic");
+        historyButton.PerformClick();
+        view.Reload(first.id);
+        view.UpdateTopic("accept");
+        Check(Store.Run(box=>box.Get(first.id)).status=="used","completion survives restore and reselect");
     }
     static void DashboardChecks() {
         var startup=new Map {{"session_id","game"},{"hook_event_name","SessionStart"},{"source","startup"},{"cwd",@"C:\Fictional\Northwind"}};
@@ -229,16 +335,10 @@ class Checks {
             host.Controls.Add(view);
             host.CreateControl();
             view.Visible=true;
+            Check(view.Controls.OfType<SortList>().Single().SelectedIndex<0,"dashboard starts without a selected topic");
             view.Reload(first.id);
             OrderingChecks(view,first);
-            using (var bmp=new System.Drawing.Bitmap(view.Width,view.Height)) {
-                view.DrawToBitmap(bmp,new System.Drawing.Rectangle(0,0,view.Width,view.Height));
-                bmp.Save(Path.Combine(Environment.GetEnvironmentVariable("NTWT_TEST_HOME"),"dashboard-preview.png"));
-            }
-            view.UpdateTopic("snooze");
-            Check(Store.Run(box=>box.Get(first.id)).until>DateTime.UtcNow.Ticks,"dashboard snoozes selected topic");
-            view.UpdateTopic("accept");
-            Check(Store.Run(box=>box.Get(first.id)).status=="used","dashboard done moves selected topic to history");
+            TestViews(view,first,loose);
             int previous=Store.List().Length;
             string topic="Build a clean prototype in a separate project";
             string why="An earlier attempt was set aside. Keep its notes separate from the restart.";
@@ -254,9 +354,10 @@ class Checks {
             Check(view.Controls.Cast<System.Windows.Forms.Control>().Count(c=>c.Visible)==2,
                 "only alerts and the navigation rail are visible in review mode");
             var alertRows=view.Controls.OfType<System.Windows.Forms.Panel>().SelectMany(p=>p.Controls.OfType<SortList>()).Single();
+            var orderBeforeAlerts=QueueOrder();
             Drag(alertRows,2,1);
             Check(Store.Run(b=>b.Alerts())[0].id==suggestions[2].id && Store.List().Length==previous &&
-                Store.Run(b=>b.DashboardTopics(false,null,"",DateTime.UtcNow.Ticks))[0].timed,
+                orderBeforeAlerts.SequenceEqual(QueueOrder()),
                 "dragging alerts persists separately without adding or reordering queue items");
             Drag(alertRows,0,3*alertRows.ItemHeight-3);
             alertRows.SelectedIndex=0;
@@ -292,7 +393,20 @@ class Checks {
             try {Store.Run(box=>box.Decide(duplicate,true));} catch(ReminderInputException){denied=true;}
             Check(denied && Store.Run(box=>box.Get(added.id)).revision==added.revision,
                 "a duplicate alert cannot renew or reset an existing topic");
-            view.Close();
+            var back=view.Controls.OfType<System.Windows.Forms.Panel>().SelectMany(p=>p.Controls.OfType<System.Windows.Forms.Button>())
+                .Single(but=>but.Text=="Back to queue");
+            back.PerformClick();
+            view.Reload(added.id);
+            var pending=QueueOrder();
+            view.Controls.OfType<System.Windows.Forms.Button>().Single(but=>but.Text=="Done").PerformClick();
+            Check(!view.Visible && pending.SequenceEqual(QueueOrder()),"footer Done only closes, even with a selected topic");
+            using (var fresh=new Dashboard()) {
+                fresh.TopLevel=false;
+                host.Controls.Add(fresh);
+                fresh.Visible=true;
+                fresh.Controls.OfType<System.Windows.Forms.Button>().Single(but=>but.Text=="Done").PerformClick();
+                Check(!fresh.Visible && pending.SequenceEqual(QueueOrder()),"footer Done closes without a selection or a queue change");
+            }
         }
         startup["session_id"]="separate";
         startup["cwd"]=@"C:\Elsewhere\Northwind";

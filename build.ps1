@@ -15,8 +15,8 @@ Assert-Plain $PSScriptRoot
 if (!(Test-Path -LiteralPath $out)) { New-Item -ItemType Directory -Path $out | Out-Null }
 Assert-Plain $out
 $manifest = Get-Content -Raw -LiteralPath "$PSScriptRoot\plugin\plugin.json" | ConvertFrom-Json
-if ($manifest.name -cne 'next-time-we-talk' -or $manifest.version -cne '1.5.2') { throw 'Unexpected package.' }
-$stage = Join-Path $out ("bbq-1.5.2-" + [guid]::NewGuid().ToString('N'))
+if ($manifest.name -cne 'next-time-we-talk' -or $manifest.version -cne '1.6.0') { throw 'Unexpected package.' }
+$stage = Join-Path $out ("bbq-1.6.0-" + [guid]::NewGuid().ToString('N'))
 $plugin = Join-Path $stage 'plugins\next-time-we-talk'
 foreach ($path in @($stage,"$stage\.agents","$stage\.agents\plugins","$stage\plugins",$plugin,
                     "$plugin\hooks","$plugin\skills","$plugin\skills\next-time-we-talk")) {
@@ -31,7 +31,7 @@ foreach ($rel in $files) {
 }
 [IO.File]::Copy("$PSScriptRoot\marketplace.json","$stage\.agents\plugins\marketplace.json",$false)
 $csc = "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-$sources = foreach ($file in 'Program','Store','Db','Queue','Mcp','Hooks','Window','Alarm','Projects','Dashboard','Review','Alerts','Ordering') {
+$sources = foreach ($file in 'Program','Store','Db','Queue','Mcp','Hooks','Window','Alarm','Projects','Dashboard','Review','Alerts','Ordering','Views') {
     $path = "$PSScriptRoot\src\$file.cs"
     Assert-Plain $path
     $path
@@ -42,7 +42,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Build failed. Do not use this output.' }
 $hashes = [ordered]@{}
 foreach ($rel in ($files + 'Talk.exe')) { $hashes[$rel.Replace('\','/')] = (Get-FileHash -LiteralPath "$plugin\$rel").Hash }
 $hashes | ConvertTo-Json | Set-Content -LiteralPath "$stage\package.sha256.json" -Encoding UTF8
-Write-Host "Staged BBQ 1.5.2 at $stage"
+Write-Host "Staged BBQ 1.6.0 at $stage"
 Write-Host 'REQUIRED after install or update: Codex Settings > Hooks > BBQ (or /hooks in Codex CLI).' -ForegroundColor Yellow
 Write-Host 'Review SessionStart and UserPromptSubmit. Confirm both are trusted before opening a new chat.' -ForegroundColor Yellow
 Write-Output $stage

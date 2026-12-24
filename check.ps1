@@ -128,7 +128,7 @@ $null = Invoke-Tool get_offer @{session='group';offer=$offer.offer} -expectError
 Confirm-Check ((Invoke-Tool get_reminder @{id=$due.id}).revision -eq $applied.revision) 'no replay'
 $tools=(Invoke-BBQ mcp @{jsonrpc='2.0';id=1;method='tools/list'}).result.tools
 $hello=Invoke-BBQ mcp @{jsonrpc='2.0';id=1;method='initialize';params=@{protocolVersion='2025-06-18'}}
-Confirm-Check ($hello.result.serverInfo.version -eq '1.5.2' -and $hello.result.instructions.Contains('get_chat_analysis_guide')) 'MCP initialize explains Analyze Chats'
+Confirm-Check ($hello.result.serverInfo.version -eq '1.6.0' -and $hello.result.instructions.Contains('get_chat_analysis_guide')) 'MCP initialize explains Analyze Chats'
 $guideTool=$tools | Where-Object name -eq get_chat_analysis_guide
 $beforeReview=(Get-FileHash "$fixture\bbq.sqlite3").Hash
 $guide=Invoke-Tool get_chat_analysis_guide @{}
@@ -165,6 +165,8 @@ if ($LASTEXITCODE -ne 0) {throw 'Queue checks failed.'}
 & $test $fixture dashboard
 if ($LASTEXITCODE -ne 0) {throw 'Dashboard checks failed.'}
 Copy-Item -LiteralPath "$fixture\dashboard-inbox\dashboard-preview.png" -Destination "$stage\dashboard-preview.png"
+Copy-Item -LiteralPath "$fixture\dashboard-inbox\projects-preview.png" -Destination "$stage\projects-preview.png"
+Copy-Item -LiteralPath "$fixture\dashboard-inbox\master-preview.png" -Destination "$stage\master-preview.png"
 Copy-Item -LiteralPath "$fixture\dashboard-inbox\alerts-preview.png" -Destination "$stage\alerts-preview.png"
 } finally {
     $dir = Get-Item -LiteralPath $fixture -Force
@@ -175,7 +177,7 @@ Copy-Item -LiteralPath "$fixture\dashboard-inbox\alerts-preview.png" -Destinatio
             if (!(Test-Path -LiteralPath $folder)) {continue}
             $item = Get-Item -LiteralPath $folder -Force
             if ($item.LinkType -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {continue}
-            foreach ($name in @('inbox.json','inbox.lock','bbq.sqlite3','bbq.sqlite3-journal','dashboard-preview.png','alerts-preview.png')) {
+            foreach ($name in @('inbox.json','inbox.lock','bbq.sqlite3','bbq.sqlite3-journal','dashboard-preview.png','projects-preview.png','alerts-preview.png','master-preview.png')) {
                 $file = Join-Path $folder $name
                 if (Test-Path -LiteralPath $file -PathType Leaf) {Remove-Item -LiteralPath $file}
             }

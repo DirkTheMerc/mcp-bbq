@@ -261,7 +261,7 @@ static class Mcp {
                     string v = p["protocolVersion"] as string;
                     if (!new[]{"2024-11-05","2025-03-26","2025-06-18","2025-11-25"}.Contains(v)) v = "2025-11-25";
                     result = new {protocolVersion=v,capabilities=new {resources=new {listChanged=false,subscribe=false},tools=new {listChanged=false}},
-                        instructions=Instructions,serverInfo=new {name="next-time-we-talk",version="1.5.2"}};
+                        instructions=Instructions,serverInfo=new {name="next-time-we-talk",version="1.6.0"}};
                     break;
                 case "ping": result = new {}; break;
                 case "resources/list": result = new {resources = new object[0]}; break;

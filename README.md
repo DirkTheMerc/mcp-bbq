@@ -19,7 +19,7 @@ In a new chat, BBQ asks Codex whether you want to discuss the saved idea here or
 
 **One heads-up for the whole list.** BBQ gives Codex the total and the top three topics. Say “show more” to see the next seven, then ten at a time. Timed topics come first by deadline. For untimed topics the current project comes first, then other projects, oldest first in each group. You can choose a specific topic or snooze the entire list, including pages you haven't opened. Topics added after the offer stay separate.
 
-**Version 1.5.2 is a Windows source preview.** A live Codex chat demonstrated the two-choice opening with 1.4.1. Grouped offers still need live confirmation. Codex decides how to follow the hook instructions and when to call tools. Visible delivery and an enforced pause cannot be guaranteed.
+**Version 1.6.0 is a Windows source preview.** A live Codex chat demonstrated the two-choice opening with 1.4.1. Grouped offers still need live confirmation. Codex decides how to follow the hook instructions and when to call tools. Visible delivery and an enforced pause cannot be guaranteed.
 
 ## Analyze Chats
 
@@ -28,6 +28,10 @@ Ask **“Analyze my Codex chats for unfinished work”** for a read-only review.
 BBQ provides short instructions at MCP initialization and a read-only `get_chat_analysis_guide` tool. Neither can access chats. A host without a history connector can review excerpts you choose to share. History review consumes model context, so start with a project or a few recent chats. The assistant can misread intent, miss later decisions or overlook duplicates. Review suggestions before saving. The local dashboard remains available without chat analysis.
 
 ### Arrange the dashboard
+
+Choose **All projects** to switch between **Master queue** and **By project**. The master queue is a single list. In the grouped view, use **+** or **−** to expand or collapse a project. Drag a heading by its grip to reorder entire groups and the project sidebar, leaving the master order alone. Each expanded group shows its topics in master order. Drag a topic within the group to change its relative position in the master queue while leaving every other project's slots untouched.
+
+Drop a topic on a highlighted project in the sidebar to change its category. This also works for the only item in Uncategorized. **All projects** is a view and cannot receive drops. The **Move** button is available for choosing or creating a destination.
 
 Drag a pending topic or an alert by its row. The orange line marks the insertion point. Hold near the top or bottom edge to scroll. Drop outside or press Esc to cancel. With the row selected, use **Ctrl+Home** for the top, **Ctrl+End** for the bottom, or **Ctrl+Up / Ctrl+Down** for one position.
 
@@ -45,7 +49,11 @@ The host can call `propose_review_alert` and `get_review_results`. The originati
 
 Say **“Show me the BBQ dashboard”** in a local Codex chat or CLI with the plugin enabled. The model can call `open_dashboard` with no arguments. Its response carries just a launch flag. It cannot tell whether the window appeared. To skip model calls entirely, run the executable with the `dashboard` argument on the same Windows desktop.
 
-Browse projects, search topics and notes, add or move work, snooze for two hours, mark items used with Done, archive them or restore them from history. **Copy reference** puts only the selected ID with a BBQ prefix on the clipboard. Paste it into chat to discuss one item. Its text and recent history can then enter the conversation. A dashboard request doesn't remove text already in chat.
+**Done at the bottom closes the dashboard** and leaves the queue alone, even with a topic selected. Select a topic to reveal the green **✓ Done** on that row. This moves just that topic to used history. In **View history**, select its row and choose **Restore** to bring it back. Esc clears selection. Ctrl+Enter activates the selected row action.
+
+The dashboard has no snooze button. Only topics with explicit future deadlines show their time remaining, refreshed about every 30 seconds. Ordinary topics show Ready. The inactivity rule and in-chat postponement still work.
+
+Browse projects, search topics and notes, add or move work and archive topics. **Copy reference** puts only the selected ID with a BBQ prefix on the clipboard. Paste it into chat to discuss one item. Its text and recent history can then enter the conversation. A dashboard request doesn't remove text already in chat.
 
 **Project assignment** uses the current local Windows working folder when the hook supplies a usable `cwd`. BBQ stores the folder name and a hash of its normalized path. A folder is a hint. Different folders, renames and worktrees can produce separate projects. A path hash is not a secret. Existing records stay Uncategorized until moved. Model-assisted captures can specify a project or choose Uncategorized for unrelated topics. Direct capture uses the folder default. Identical text in separate projects stays separate.
 

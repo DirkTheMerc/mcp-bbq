@@ -37,8 +37,9 @@ internal sealed partial class Dashboard : Form {
     readonly SortList rows=new SortList();
     readonly TextBox query=new TextBox(), detail=new TextBox();
     readonly Label heading, summary, info, empty;
-    readonly Button copy, move, delay, finish, archive, history;
+    readonly Button copy, move, finish, archive, history;
     readonly Timer debounce=new Timer {Interval=220};
+    readonly Timer refreshTimes=new Timer {Interval=30000};
     ProjectCount[] groups=new ProjectCount[0];
     string filter;
     bool loading, past;
@@ -103,6 +104,12 @@ internal sealed partial class Dashboard : Form {
         projects.IntegralHeight=false;
         projects.BorderStyle=BorderStyle.None;
         projects.DrawItem+=DrawProject;
+        projects.MouseClick+=delegate(object sender,MouseEventArgs e) {
+            if (projects.IndexFromPoint(e.Location)==0 && (review.Visible || past)) {
+                review.Visible=false;
+                ChooseView(byProject);
+            }
+        };
         projects.SelectedIndexChanged+=delegate {
             if (loading || projects.SelectedIndex<0) return;
             review.Visible=false;
@@ -128,8 +135,9 @@ internal sealed partial class Dashboard : Form {
 
         Caption(this,"TOPIC  /  PROJECT",296,184,410,30,9,Muted,true,Across);
         rows.MoveRow=(from,to)=>MoveDisplayed(rows,from,to);
-        Caption(this,"STATUS",997,184,114,30,9,Muted,true,RightTop);
+        Caption(this,"STATUS",878,184,120,30,9,Muted,true,RightTop);
         rows.AccessibleName="BBQ topics";
+        rows.AccessibleDescription+=" Drag to a project to move. Ctrl+Enter activates the selected row action. Escape clears selection.";
         rows.BorderStyle=BorderStyle.None;
         rows.IntegralHeight=false;
         rows.ItemHeight=60;
@@ -151,13 +159,17 @@ internal sealed partial class Dashboard : Form {
         Put(this,detail,271,537,838,70,Foot|AnchorStyles.Right);
         copy=Act(this,"Copy reference",270,626,147,Foot,CopyReference,Color.White,Blue);
         move=Act(this,"Move",428,626,70,Foot,delegate{ChangeProject(false);},Color.White,Ink);
-        archive=Act(this,"Archive",749,626,92,RightFoot,delegate{UpdateTopic("dismiss");},Color.White,Ink);
-        delay=Act(this,"Snooze 2h",852,626,118,RightFoot,delegate{UpdateTopic("snooze");},Color.White,Ink);
-        finish=Act(this,"Done",981,626,129,RightFoot,delegate{UpdateTopic(past ? "restore":"accept");},Blue,Color.White);
+        archive=Act(this,"Archive topic",817,626,143,RightFoot,delegate{UpdateTopic("dismiss");},Color.White,Ink);
+        finish=Act(this,"Done",981,626,129,RightFoot,Close,Blue,Color.White);
+        finish.AccessibleName="Done, close dashboard";
+        finish.AccessibleDescription="Close this window without changing any topics.";
         info=Caption(this,"",269,678,840,30,9,Muted,false,Foot|AnchorStyles.Right);
         SetupAlerts();
+        SetupViews();
         Activated+=delegate{Reload(ChosenId());};
-        FormClosed+=delegate{debounce.Dispose();};
+        refreshTimes.Tick+=delegate{if (!past && !review.Visible) rows.Invalidate();};
+        refreshTimes.Start();
+        FormClosed+=delegate{debounce.Dispose();refreshTimes.Dispose();};
         ResumeLayout(true);
         Reload(null);
     }
@@ -166,34 +178,49 @@ internal sealed partial class Dashboard : Form {
         if (e.Index<0 || e.Index>=projects.Items.Count) return;
         bool selected=(e.State&DrawItemState.Selected)!=0;
         var r=e.Bounds;
-        using (var b=new SolidBrush(selected ? Hex("30465E") : Rail)) e.Graphics.FillRectangle(b,r);
-        if (selected) using (var b=new SolidBrush(Orange)) e.Graphics.FillRectangle(b,0,r.Y+8,4,r.Height-16);
+        bool drop=e.Index==hovering;
+        using (var b=new SolidBrush(drop?Blue:selected ? Hex("30465E") : Rail)) e.Graphics.FillRectangle(b,r);
+        if (selected || drop) using (var b=new SolidBrush(Orange)) e.Graphics.FillRectangle(b,0,r.Y+8,4,r.Height-16);
         long n=e.Index==0 ? groups.Sum(x=>x.count) : groups[e.Index-1].count;
         PaintText(e.Graphics,(string)projects.Items[e.Index],Font,new Rectangle(10,r.Y,r.Width-53,r.Height),Color.White);
         PaintText(e.Graphics,n.ToString(),Font,new Rectangle(r.Width-47,r.Y,41,r.Height),selected?Orange:Hex("C6D4E6"),true);
         if ((e.State&DrawItemState.Focus)!=0) e.DrawFocusRectangle();
     }
-    static string State(Reminder r) {
+    internal static string State(Reminder r,long now) {
         if (r.status!="pending") return r.status=="used" ? "Used" : "Archived";
-        if (r.until>DateTime.UtcNow.Ticks) return "Snoozed";
+        if (r.until>now) {
+            long mins=(r.until-now+TimeSpan.TicksPerMinute-1)/TimeSpan.TicksPerMinute;
+            if (mins<60) return "In "+mins+"m";
+            if (mins>=1440) return "In "+(mins/1440)+"d "+(mins%1440/60)+"h";
+            return "In "+(mins/60)+"h "+(mins%60)+"m";
+        }
         return r.until>0 ? "Due" : "Ready";
     }
     void DrawTopic(object sender,DrawItemEventArgs e) {
         if (e.Index<0 || e.Index>=rows.Items.Count) return;
+        var group=rows.Items[e.Index] as ProjectCount;
+        if (group!=null) {DrawGroup(e,group);return;}
         var item=(Reminder)rows.Items[e.Index];
         var r=e.Bounds;
         var g=e.Graphics;
         bool selected=(e.State&DrawItemState.Selected)!=0;
         using (var b=new SolidBrush(selected?Selected:Color.White)) g.FillRectangle(b,r);
         if (selected) using (var b=new SolidBrush(Blue)) g.FillRectangle(b,0,r.Y,4,r.Height);
-        string status=State(item);
-        Color shade=status=="Ready"?Hex("137360"):status=="Due"?Hex("AD451E"):status=="Snoozed"?Hex("7048A3"):Muted;
-        using (var title=Face(10,true)) PaintText(g,item.text,title,new Rectangle(31,r.Y+5,r.Width-185,26),Ink);
+        string status=State(item,DateTime.UtcNow.Ticks);
+        Color shade=status=="Ready"?Hex("137360"):status=="Due"?Hex("AD451E"):status.StartsWith("In ",StringComparison.Ordinal)?Hex("7048A3"):Muted;
+        int inset=Grouped?61:31;
+        using (var title=Face(10,true)) PaintText(g,item.text,title,new Rectangle(inset,r.Y+5,r.Width-260-inset,26),Ink);
         string label=item.project;
         if (item.until>0) label+="   /   "+new DateTime(item.until,DateTimeKind.Utc).ToLocalTime().ToString("MMM d, h:mm tt");
-        PaintText(g,label,Font,new Rectangle(31,r.Y+29,r.Width-185,25),Muted);
-        using (var b=new SolidBrush(shade)) g.FillEllipse(b,r.Width-125,r.Y+26,8,8);
-        PaintText(g,status,Font,new Rectangle(r.Width-109,r.Y,107,r.Height),shade);
+        PaintText(g,label,Font,new Rectangle(inset,r.Y+29,r.Width-260-inset,25),Muted);
+        using (var b=new SolidBrush(shade)) g.FillEllipse(b,r.Width-242,r.Y+26,8,8);
+        PaintText(g,status,Font,new Rectangle(r.Width-227,r.Y,121,r.Height),shade);
+        if (selected && Chosen!=null) {
+            Rectangle action=ActionBounds(r);
+            using (var bg=new SolidBrush(Hex("116B57"))) g.FillRectangle(bg,action);
+            using (var font=Face(10,true)) TextRenderer.DrawText(g,past?"Restore":"✓  Done",font,action,Color.White,
+                TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine);
+        }
         g.DrawLine(Pens.Gainsboro,0,r.Bottom-1,r.Width,r.Bottom-1);
         if ((e.State&DrawItemState.Focus)!=0) e.DrawFocusRectangle();
     }
@@ -208,27 +235,25 @@ internal sealed partial class Dashboard : Form {
         try {
             var data=Store.Run(box=>new {
                 alertCount=(long)box.db.Rows("SELECT count(*) FROM review_alerts a WHERE NOT EXISTS (SELECT 1 FROM review_decisions d WHERE d.alert=a.id)")[0][0],
-                groups=box.db.Rows("SELECT label,(SELECT count(*) FROM items WHERE project_id=pid AND status='pending') FROM projects ORDER BY label")
-                    .Select(r=>new ProjectCount {project=(string)r[0],count=(long)r[1]}).ToArray(),
-                loose=(long)box.db.Rows("SELECT count(*) FROM items WHERE status='pending' AND project_id IS NULL")[0][0],
+                groups=box.DashboardProjects(),
                 topics=box.DashboardTopics(past,filter,query.Text,DateTime.UtcNow.Ticks)
             });
             ShowCount(data.alertCount);
-            groups=data.groups.Concat(new[]{new ProjectCount {project=Inbox.Loose,count=data.loose}}).ToArray();
+            groups=data.groups;
             projects.Items.Clear();
             projects.Items.Add("All projects");
             foreach (var group in groups) projects.Items.Add(group.project);
             projects.SelectedIndex=filter==null ? 0 : 1+Array.FindIndex(groups,x=>x.project==filter);
             heading.Text=past ? "History   /   "+(filter??"All projects") : filter??"All projects";
             history.Text=past?"Back to queue":"View history";
-            rows.Items.Clear();
-            rows.Items.AddRange(data.topics);
+            StyleViews();
+            Populate(data.topics,select);
             int count=data.topics.Length;
-            summary.Text=String.Format("{0} {1}     /     {2} pending overall     /     {3} uncategorized",count,past?"in history":"in view",groups.Sum(x=>x.count),data.loose);
-            if (count!=0) rows.SelectedIndex=Math.Max(0,Array.FindIndex(data.topics,x=>x.id==select));
-            empty.Visible=!review.Visible && count==0;
+            summary.Text=String.Format("{0} {1}     /     {2} pending overall     /     {3} uncategorized",count,past?"in history":"in view",groups.Sum(x=>x.count),groups.Single(g=>g.project==Inbox.Loose).count);
+            empty.Visible=!review.Visible && rows.Items.Count==0;
             empty.Text=query.Text.Length>0?"No matching topics.":past?"No history in this view.":"Nothing pending here. Add a topic to get started.";
-            info.Text=past?"Copy a reference to bring a topic into chat.":"Drag rows to reorder   /   Ctrl+Home moves to top   /   Ctrl+↑ or ↓ moves one row";
+            info.Text=past?"Select a topic to restore it.":Grouped?"Use + to expand   /   Drag headings to reorder   /   Drop a topic on a project at left":
+                "Drag rows to reorder or drop on a project to move   /   Ctrl+Home moves to top   /   Esc clears selection";
         } catch {
             rows.Items.Clear();
             empty.Visible=!review.Visible;
@@ -245,10 +270,11 @@ internal sealed partial class Dashboard : Form {
 
     void Inspect() {
         var r=Chosen;
-        copy.Enabled=move.Enabled=finish.Enabled=delay.Enabled=archive.Enabled=r!=null;
-        delay.Visible=archive.Visible=!review.Visible && !past;
-        finish.Text=past?"Restore":"Done";
-        detail.Text=r==null?"":r.text+(String.IsNullOrEmpty(r.context)?"":Environment.NewLine+r.context);
+        copy.Enabled=move.Enabled=archive.Enabled=r!=null;
+        archive.Visible=!review.Visible && !past;
+        finish.Enabled=true;
+        rows.Invalidate();
+        detail.Text=r==null?(rows.SelectedItem is ProjectCount?"Expand a project with + or Enter. Drag its heading to move the whole group.":"Select a topic to see its details. Done below closes the dashboard."):r.text+(String.IsNullOrEmpty(r.context)?"":Environment.NewLine+r.context);
     }
     internal static string Reference(Reminder r) {return "BBQ item "+r.id;}
     void CopyReference() {
@@ -260,10 +286,10 @@ internal sealed partial class Dashboard : Form {
         var r=Chosen;
         if (r==null) return;
         try {
-            string when=action=="snooze"?DateTime.UtcNow.AddHours(2).ToString("o"):null;
-            Store.Run(box=>box.Update(r.id,r.revision,action,when,null,null));
-            Reload(r.id);
-            info.Text=action=="restore"?"Restored.":action=="snooze"?"Snoozed for two hours.":"Moved to history.";
+            if (action!="restore" && action!="dismiss" && action!="accept") return;
+            Store.Run(box=>box.Update(r.id,r.revision,action,null,null,null));
+            Reload(null);
+            info.Text=action=="restore"?"Restored.":"Moved to history. Choose View history to restore.";
         } catch (ReminderInputException e) {info.Text=e.Message;}
         catch {info.Text="Could not confirm the update. Refresh and check the queue.";}
     }

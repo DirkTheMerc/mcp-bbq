@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 internal sealed class ProjectCount {
     public string project;
     public long count;
+    public override string ToString() {return project+" ("+count+")";}
 }
 
 public sealed partial class Inbox {
