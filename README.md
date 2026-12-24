@@ -141,6 +141,14 @@ $app = Join-Path $stage 'plugins\next-time-we-talk\Talk.exe'
 
 In-chat reminders are evaluated on user prompts. The separate tray process checks approximately every 30 seconds for timed items. It requests a generic notification without showing reminder text. Click the notification to open the inbox or use the icon menu to exit. There is no automatic startup registration. The computer must be awake and the tray process running. Windows can suppress notifications. Session mute affects only that chat, and alerts leave the item pending.
 
+## Why BBQ saves ideas without spawning agents
+
+When you say “BBQ that,” the current assistant already knows what “that” means and which details matter. It can call the MCP server directly. Keeping the save in the conversation reduces the chance of losing context in a handoff.
+
+Delegating a single save usually costs more tokens. A second agent needs instructions and enough background to understand the idea, then it has to report back. The original conversation still occupies the same space in the main context window. A short save and its receipt leave little room for savings.
+
+Agents can help when the host needs to review many chats or files. They can read the source material separately and return short summaries, keeping that material out of the main conversation. BBQ leaves delegation to the host.
+
 ## What happens on a prompt
 
 1. `SessionStart` records a new or resumed conversation. `UserPromptSubmit` checks the prior user interaction under the store lock. Returning after two hours of inactivity is a new opportunity. Switching between recently used chats does not reset the timer.
