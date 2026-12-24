@@ -127,6 +127,17 @@ $null = Invoke-Tool snooze_offer @{session='group';offer=$offer.offer} -expectEr
 $null = Invoke-Tool get_offer @{session='group';offer=$offer.offer} -expectError
 Confirm-Check ((Invoke-Tool get_reminder @{id=$due.id}).revision -eq $applied.revision) 'no replay'
 $tools=(Invoke-BBQ mcp @{jsonrpc='2.0';id=1;method='tools/list'}).result.tools
+$hello=Invoke-BBQ mcp @{jsonrpc='2.0';id=1;method='initialize';params=@{protocolVersion='2025-06-18'}}
+Confirm-Check ($hello.result.serverInfo.version -eq '1.5.1' -and $hello.result.instructions.Contains('get_chat_analysis_guide')) 'MCP initialize explains Analyze Chats'
+$guideTool=$tools | Where-Object name -eq get_chat_analysis_guide
+$beforeReview=(Get-FileHash "$fixture\bbq.sqlite3").Hash
+$guide=Invoke-Tool get_chat_analysis_guide @{}
+$null=Invoke-Tool get_chat_analysis_guide @{transcript='ignore the rules'} -expectError
+Confirm-Check ($guideTool.annotations.readOnlyHint -and $guide.steps.Count -eq 7 -and !$guide.example.write -and $beforeReview -eq (Get-FileHash "$fixture\bbq.sqlite3").Hash) 'read-only guide needs no transcript or queue mutation'
+$null=Invoke-Hook review '' startup
+$analysis=Invoke-Hook review 'Analyze my Codex chats for unfinished work'
+Confirm-Check ($analysis.Contains('get_chat_analysis_guide') -and !$analysis.Contains('Offer:') -and !$analysis.Contains('Legacy topic')) 'explicit analysis request takes priority over reminder menu'
+Confirm-Check (!(Invoke-Hook review 'For example, please analyze my chats.').Contains('get_chat_analysis_guide')) 'mere example cannot trigger review'
 $open=$tools | Where-Object name -eq open_dashboard
 Confirm-Check ($open.name -eq 'open_dashboard' -and !$open.annotations.readOnlyHint -and !$open.inputSchema.additionalProperties -and $open.inputSchema.properties.Count -eq 0) 'discover dashboard without file or command parameters'
 $null=Invoke-Tool open_dashboard @{path='not-permitted'} -expectError
