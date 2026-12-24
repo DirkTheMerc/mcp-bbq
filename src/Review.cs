@@ -49,7 +49,8 @@ public sealed partial class Inbox {
     internal Suggestion[] Alerts(string id=null) {
         return db.Rows(@"SELECT a.id,a.session,a.source,a.idea,a.destination,a.topic,a.reason,a.related
             FROM review_alerts a LEFT JOIN review_decisions d ON d.alert=a.id
-            WHERE d.alert IS NULL AND (? IS NULL OR a.id=?) ORDER BY a.rowid",id,id)
+            LEFT JOIN dashboard_order o ON o.kind='alerts' AND o.entry=a.id
+            WHERE d.alert IS NULL AND (? IS NULL OR a.id=?) ORDER BY o.pos IS NULL,o.pos,a.rowid",id,id)
             .Select(r=>new Suggestion {id=(string)r[0],session=(string)r[1],source=(string)r[2],key=(string)r[3],
                 project=(string)r[4],topic=(string)r[5],reason=(string)r[6],related=(string)r[7]}).ToArray();
     }

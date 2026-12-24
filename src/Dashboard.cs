@@ -33,7 +33,8 @@ internal sealed partial class Dashboard : Form {
     const AnchorStyles RightTop=AnchorStyles.Right|AnchorStyles.Top;
     const AnchorStyles RightFoot=AnchorStyles.Right|AnchorStyles.Bottom;
     readonly Panel rail=new Panel {BackColor=Rail};
-    readonly ListBox projects=new ListBox(), rows=new ListBox();
+    readonly ListBox projects=new ListBox();
+    readonly SortList rows=new SortList();
     readonly TextBox query=new TextBox(), detail=new TextBox();
     readonly Label heading, summary, info, empty;
     readonly Button copy, move, delay, finish, archive, history;
@@ -125,7 +126,8 @@ internal sealed partial class Dashboard : Form {
         query.TextChanged+=delegate{debounce.Stop();debounce.Start();};
         debounce.Tick+=delegate{debounce.Stop();Reload(null);};
 
-        Caption(this,"TOPIC  /  PROJECT",278,184,410,30,9,Muted,true,Across);
+        Caption(this,"TOPIC  /  PROJECT",296,184,410,30,9,Muted,true,Across);
+        rows.MoveRow=(from,to)=>MoveDisplayed(rows,from,to);
         Caption(this,"STATUS",997,184,114,30,9,Muted,true,RightTop);
         rows.AccessibleName="BBQ topics";
         rows.BorderStyle=BorderStyle.None;
@@ -186,10 +188,10 @@ internal sealed partial class Dashboard : Form {
         if (selected) using (var b=new SolidBrush(Blue)) g.FillRectangle(b,0,r.Y,4,r.Height);
         string status=State(item);
         Color shade=status=="Ready"?Hex("137360"):status=="Due"?Hex("AD451E"):status=="Snoozed"?Hex("7048A3"):Muted;
-        using (var title=Face(10,true)) PaintText(g,item.text,title,new Rectangle(14,r.Y+5,r.Width-168,26),Ink);
+        using (var title=Face(10,true)) PaintText(g,item.text,title,new Rectangle(31,r.Y+5,r.Width-185,26),Ink);
         string label=item.project;
         if (item.until>0) label+="   /   "+new DateTime(item.until,DateTimeKind.Utc).ToLocalTime().ToString("MMM d, h:mm tt");
-        PaintText(g,label,Font,new Rectangle(14,r.Y+29,r.Width-168,25),Muted);
+        PaintText(g,label,Font,new Rectangle(31,r.Y+29,r.Width-185,25),Muted);
         using (var b=new SolidBrush(shade)) g.FillEllipse(b,r.Width-125,r.Y+26,8,8);
         PaintText(g,status,Font,new Rectangle(r.Width-109,r.Y,107,r.Height),shade);
         g.DrawLine(Pens.Gainsboro,0,r.Bottom-1,r.Width,r.Bottom-1);
@@ -198,6 +200,8 @@ internal sealed partial class Dashboard : Form {
     Reminder Chosen {get {return rows.SelectedItem as Reminder;}}
     string ChosenId() {return Chosen==null ? null : Chosen.id;}
     internal void Reload(string select) {
+        rows.CancelDrag();
+        rows.CanSort=!past;
         loading=true;
         projects.BeginUpdate();
         rows.BeginUpdate();
@@ -207,11 +211,7 @@ internal sealed partial class Dashboard : Form {
                 groups=box.db.Rows("SELECT label,(SELECT count(*) FROM items WHERE project_id=pid AND status='pending') FROM projects ORDER BY label")
                     .Select(r=>new ProjectCount {project=(string)r[0],count=(long)r[1]}).ToArray(),
                 loose=(long)box.db.Rows("SELECT count(*) FROM items WHERE status='pending' AND project_id IS NULL")[0][0],
-                topics=box.db.Rows("SELECT "+Inbox.Columns+" FROM items WHERE "+(past?"status<>'pending'":"status='pending'")+
-                    (filter==null?"":" AND project_id IS ?")+" AND instr(lower(text||' '||coalesce(context,'')),lower(?))>0 "+
-                    "ORDER BY CASE WHEN until>? THEN 1 ELSE 0 END,timed DESC,until,created DESC,id",
-                    filter==null?new object[]{query.Text,DateTime.UtcNow.Ticks}:new object[]{box.ProjectId(filter,null,false),query.Text,DateTime.UtcNow.Ticks})
-                    .Select(Inbox.FromRow).ToArray()
+                topics=box.DashboardTopics(past,filter,query.Text,DateTime.UtcNow.Ticks)
             });
             ShowCount(data.alertCount);
             groups=data.groups.Concat(new[]{new ProjectCount {project=Inbox.Loose,count=data.loose}}).ToArray();
@@ -228,7 +228,7 @@ internal sealed partial class Dashboard : Form {
             if (count!=0) rows.SelectedIndex=Math.Max(0,Array.FindIndex(data.topics,x=>x.id==select));
             empty.Visible=!review.Visible && count==0;
             empty.Text=query.Text.Length>0?"No matching topics.":past?"No history in this view.":"Nothing pending here. Add a topic to get started.";
-            info.Text="Copy a reference to bring just the selected topic into chat or the CLI.";
+            info.Text=past?"Copy a reference to bring a topic into chat.":"Drag rows to reorder   /   Ctrl+Home moves to top   /   Ctrl+↑ or ↓ moves one row";
         } catch {
             rows.Items.Clear();
             empty.Visible=!review.Visible;

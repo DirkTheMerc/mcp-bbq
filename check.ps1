@@ -128,7 +128,7 @@ $null = Invoke-Tool get_offer @{session='group';offer=$offer.offer} -expectError
 Confirm-Check ((Invoke-Tool get_reminder @{id=$due.id}).revision -eq $applied.revision) 'no replay'
 $tools=(Invoke-BBQ mcp @{jsonrpc='2.0';id=1;method='tools/list'}).result.tools
 $hello=Invoke-BBQ mcp @{jsonrpc='2.0';id=1;method='initialize';params=@{protocolVersion='2025-06-18'}}
-Confirm-Check ($hello.result.serverInfo.version -eq '1.5.1' -and $hello.result.instructions.Contains('get_chat_analysis_guide')) 'MCP initialize explains Analyze Chats'
+Confirm-Check ($hello.result.serverInfo.version -eq '1.5.2' -and $hello.result.instructions.Contains('get_chat_analysis_guide')) 'MCP initialize explains Analyze Chats'
 $guideTool=$tools | Where-Object name -eq get_chat_analysis_guide
 $beforeReview=(Get-FileHash "$fixture\bbq.sqlite3").Hash
 $guide=Invoke-Tool get_chat_analysis_guide @{}

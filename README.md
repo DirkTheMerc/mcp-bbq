@@ -19,13 +19,19 @@ In a new chat, BBQ asks Codex whether you want to discuss the saved idea here or
 
 **One heads-up for the whole list.** BBQ gives Codex the total and the top three topics. Say “show more” to see the next seven, then ten at a time. Timed topics come first by deadline. For untimed topics the current project comes first, then other projects, oldest first in each group. You can choose a specific topic or snooze the entire list, including pages you haven't opened. Topics added after the offer stay separate.
 
-**Version 1.5.1 is a Windows source preview.** A live Codex chat demonstrated the two-choice opening with 1.4.1. Grouped offers still need live confirmation. Codex decides how to follow the hook instructions and when to call tools. Visible delivery and an enforced pause cannot be guaranteed.
+**Version 1.5.2 is a Windows source preview.** A live Codex chat demonstrated the two-choice opening with 1.4.1. Grouped offers still need live confirmation. Codex decides how to follow the hook instructions and when to call tools. Visible delivery and an enforced pause cannot be guaranteed.
 
 ## Analyze Chats
 
 Ask **“Analyze my Codex chats for unfinished work”** for a read-only review. The host assistant uses its authorized history tools to look for deferred plans and open decisions. It should show a numbered shortlist with a source and reason for each suggestion, explain the scope it checked, and wait for you to choose which items to save. If you only mention feeling overwhelmed, the assistant should ask before reviewing history.
 
 BBQ provides short instructions at MCP initialization and a read-only `get_chat_analysis_guide` tool. Neither can access chats. A host without a history connector can review excerpts you choose to share. History review consumes model context, so start with a project or a few recent chats. The assistant can misread intent, miss later decisions or overlook duplicates. Review suggestions before saving. The local dashboard remains available without chat analysis.
+
+### Arrange the dashboard
+
+Drag a pending topic or an alert by its row. The orange line marks the insertion point. Hold near the top or bottom edge to scroll. Drop outside or press Esc to cancel. With the row selected, use **Ctrl+Home** for the top, **Ctrl+End** for the bottom, or **Ctrl+Up / Ctrl+Down** for one position.
+
+Queue and Alerts keep independent local orders across restarts. A filtered drag rearranges the visible slots and leaves hidden rows in place. After the first manual sort, new entries appear below the ordered rows. History keeps its existing sort. Dashboard order leaves notification timing, chat offers and review decisions unchanged.
 
 ### Review suggestions in Alerts
 

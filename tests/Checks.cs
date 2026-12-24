@@ -122,6 +122,60 @@ class Checks {
         Store.Run(box=>Alarm.Poll(box,deadline+1,()=>alerts++));
         Check(alerts==1,"101 simultaneous tray reminders request a single alert");
     }
+    // Deliver mouse messages straight to the offscreen test control only.
+    [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SendMessageW")]
+    static extern IntPtr SendMessage(IntPtr handle,int message,IntPtr w,IntPtr l);
+    static void Mouse(SortList list,int message,int y) {
+        SendMessage(list.Handle,message,new IntPtr(message==0x202?0:1),new IntPtr((y<<16)|16));
+    }
+    static void Drag(SortList list,int from,int y) {
+        int start=list.GetItemRectangle(from).Top+list.ItemHeight/2;
+        Mouse(list,0x201,start);
+        Mouse(list,0x200,y);
+        Mouse(list,0x202,y);
+    }
+    static void Key(SortList list,System.Windows.Forms.Keys key) {
+        var handler=typeof(SortList).GetMethod("ProcessCmdKey",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+        handler.Invoke(list,new object[]{new System.Windows.Forms.Message(),key});
+    }
+    static void OrderingChecks(Dashboard view,Reminder chosen) {
+        var list=view.Controls.OfType<SortList>().Single();
+        string[] original=list.Items.Cast<Reminder>().Select(x=>x.id).ToArray();
+        var target=(Reminder)list.Items[3];
+        Drag(list,3,-4);
+        Check(original.SequenceEqual(list.Items.Cast<Reminder>().Select(x=>x.id)),"drop outside cancels");
+        Drag(list,3,2);
+        Check(((Reminder)list.Items[0]).id==target.id && list.SelectedIndex==0,"WinForms mouse drag moves a queue topic to first and keeps it selected");
+        using (var opened=new Dashboard()) {
+            var reopened=opened.Controls.OfType<SortList>().Single();
+            Check(((Reminder)reopened.Items[0]).id==target.id,"saved order survives a new dashboard");
+        }
+        Drag(list,0,4*list.ItemHeight-3);
+        Check(original.SequenceEqual(list.Items.Cast<Reminder>().Select(x=>x.id)),"downward drop respects insertion boundary");
+        var timed=list.Items.Cast<Reminder>().Single(x=>x.timed);
+        list.SelectedIndex=list.Items.IndexOf(timed);
+        Key(list,System.Windows.Forms.Keys.Control|System.Windows.Forms.Keys.Home);
+        var current=Store.Run(b=>b.Get(timed.id));
+        Check(((Reminder)list.Items[0]).id==timed.id && timed.until==current.until && timed.revision==current.revision &&
+            timed.status==current.status && current.timed,"Ctrl+Home persists without changing timing, revision or status");
+        Mouse(list,0x201,20);
+        Mouse(list,0x200,150);
+        Key(list,System.Windows.Forms.Keys.Escape);
+        Mouse(list,0x202,150);
+        Check(((Reminder)list.Items[0]).id==timed.id,"Escape cancels a drag");
+        var full=list.Items.Cast<Reminder>().ToArray();
+        var filtered=full.Where(x=>x.project=="Island Atlas").Select(x=>x.id).ToArray();
+        Store.Run(b=>b.Reorder(false,"Island Atlas","",filtered,1,0));
+        var reordered=Store.Run(b=>b.DashboardTopics(false,null,"",DateTime.UtcNow.Ticks));
+        Check(reordered.Where(x=>x.project=="Island Atlas").Select(x=>x.id).SequenceEqual(filtered.Reverse()) &&
+            full.Select((x,i)=>x.project=="Island Atlas" || x.id==reordered[i].id).All(x=>x),
+            "project reorder preserves hidden positions");
+        bool stale=false;
+        try {Store.Run(b=>b.Reorder(false,null,"",full.Select(x=>x.id).ToArray(),1,0));}
+        catch (ReminderInputException) {stale=true;}
+        Check(stale,"stale dashboard cannot overwrite another window's order");
+        view.Reload(chosen.id);
+    }
     static void DashboardChecks() {
         var startup=new Map {{"session_id","game"},{"hook_event_name","SessionStart"},{"source","startup"},{"cwd",@"C:\Fictional\Northwind"}};
         Hooks.Process(startup);
@@ -176,6 +230,7 @@ class Checks {
             host.CreateControl();
             view.Visible=true;
             view.Reload(first.id);
+            OrderingChecks(view,first);
             using (var bmp=new System.Drawing.Bitmap(view.Width,view.Height)) {
                 view.DrawToBitmap(bmp,new System.Drawing.Rectangle(0,0,view.Width,view.Height));
                 bmp.Save(Path.Combine(Environment.GetEnvironmentVariable("NTWT_TEST_HOME"),"dashboard-preview.png"));
@@ -198,6 +253,13 @@ class Checks {
             view.ShowAlerts();
             Check(view.Controls.Cast<System.Windows.Forms.Control>().Count(c=>c.Visible)==2,
                 "only alerts and the navigation rail are visible in review mode");
+            var alertRows=view.Controls.OfType<System.Windows.Forms.Panel>().SelectMany(p=>p.Controls.OfType<SortList>()).Single();
+            Drag(alertRows,2,1);
+            Check(Store.Run(b=>b.Alerts())[0].id==suggestions[2].id && Store.List().Length==previous &&
+                Store.Run(b=>b.DashboardTopics(false,null,"",DateTime.UtcNow.Ticks))[0].timed,
+                "dragging alerts persists separately without adding or reordering queue items");
+            Drag(alertRows,0,3*alertRows.ItemHeight-3);
+            alertRows.SelectedIndex=0;
             using (var bmp=new System.Drawing.Bitmap(view.Width,view.Height)) {
                 view.DrawToBitmap(bmp,new System.Drawing.Rectangle(0,0,view.Width,view.Height));
                 bmp.Save(Path.Combine(Environment.GetEnvironmentVariable("NTWT_TEST_HOME"),"alerts-preview.png"));

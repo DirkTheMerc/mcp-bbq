@@ -183,6 +183,7 @@ static class Store {
             Initialize(db);
             Inbox.ProjectSchema(db);
             Inbox.ReviewSchema(db);
+            db.Exec("CREATE TABLE IF NOT EXISTS dashboard_order(kind TEXT,entry TEXT,pos INTEGER NOT NULL,PRIMARY KEY(kind,entry))");
             // Additive to v1. A missing row means notifications have never been paused.
             db.Exec("CREATE TABLE IF NOT EXISTS notification_pause (id INTEGER PRIMARY KEY CHECK(id=1), ends INTEGER NOT NULL)");
             db.Exec("CREATE TABLE IF NOT EXISTS offer_items(session TEXT, token TEXT, item TEXT, rev INTEGER, PRIMARY KEY(session,item))");

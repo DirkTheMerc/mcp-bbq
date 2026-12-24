@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 internal sealed partial class Dashboard {
     readonly Panel review=new Panel {BackColor=Paper,Visible=false};
-    readonly ListBox proposals=new ListBox();
+    readonly SortList proposals=new SortList();
     readonly TextBox explanation=new TextBox();
     Button bell,addSuggestion,ignoreSuggestion;
     Label alertState,alertTitle;
@@ -52,6 +52,7 @@ internal sealed partial class Dashboard {
         alertTitle=Caption(review,"",32,75,829,30,11,Muted,false,Across);
         Caption(review,"SUGGESTED WORK   /   PROJECT",35,124,641,30,9,Muted,true,Across);
         proposals.AccessibleName="Suggestions awaiting your decision";
+        proposals.MoveRow=(from,to)=>MoveDisplayed(proposals,from,to);
         proposals.BorderStyle=BorderStyle.None;
         proposals.DrawMode=DrawMode.OwnerDrawFixed;
         proposals.ItemHeight=62;
@@ -63,9 +64,9 @@ internal sealed partial class Dashboard {
             bool selected=(e.State&DrawItemState.Selected)!=0;
             using (var b=new SolidBrush(selected?Selected:Color.White)) e.Graphics.FillRectangle(b,r);
             if (selected) using (var b=new SolidBrush(Blue)) e.Graphics.FillRectangle(b,0,r.Top,4,r.Height);
-            using (var title=Face(10,true)) PaintText(e.Graphics,a.topic,title,new Rectangle(14,r.Y+4,r.Width-29,27),Ink);
+            using (var title=Face(10,true)) PaintText(e.Graphics,a.topic,title,new Rectangle(31,r.Y+4,r.Width-46,27),Ink);
             PaintText(e.Graphics,a.project+(a.related==null?"":"    /    Related to "+a.related),Font,
-                new Rectangle(14,r.Y+29,r.Width-29,26),Muted);
+                new Rectangle(31,r.Y+29,r.Width-46,26),Muted);
             e.Graphics.DrawLine(Pens.Gainsboro,0,r.Bottom-1,r.Width,r.Bottom-1);
             if ((e.State&DrawItemState.Focus)!=0) e.DrawFocusRectangle();
         };
@@ -87,6 +88,7 @@ internal sealed partial class Dashboard {
         Activated+=delegate {if (review.Visible) ShowAlerts();};
     }
     internal void ShowAlerts() {
+        proposals.CancelDrag();
         var old=proposals.SelectedItem as Suggestion;
         loadingAlerts=true;
         proposals.BeginUpdate();
@@ -97,7 +99,7 @@ internal sealed partial class Dashboard {
             var list=Store.Run(box=>box.Alerts());
             ShowCount(list.Length);
             alertTitle.Text=list.Length==0?"All caught up. No suggestions need review.":
-                list.Length+" awaiting review     /     Analyze Chats";
+                list.Length+" awaiting review     /     Drag rows to reorder     /     Ctrl+Home moves to top";
             proposals.Items.AddRange(list);
             int oldIndex=old==null?-1:Array.FindIndex(list,a=>a.id==old.id);
             if (oldIndex>=0) proposals.SelectedIndex=oldIndex;
