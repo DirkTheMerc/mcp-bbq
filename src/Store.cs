@@ -182,6 +182,7 @@ static class Store {
             // SQLite rolls back any uncommitted transaction on connection close.
             Initialize(db);
             Inbox.ProjectSchema(db);
+            Inbox.ReviewSchema(db);
             // Additive to v1. A missing row means notifications have never been paused.
             db.Exec("CREATE TABLE IF NOT EXISTS notification_pause (id INTEGER PRIMARY KEY CHECK(id=1), ends INTEGER NOT NULL)");
             db.Exec("CREATE TABLE IF NOT EXISTS offer_items(session TEXT, token TEXT, item TEXT, rev INTEGER, PRIMARY KEY(session,item))");

@@ -184,6 +184,52 @@ class Checks {
             Check(Store.Run(box=>box.Get(first.id)).until>DateTime.UtcNow.Ticks,"dashboard snoozes selected topic");
             view.UpdateTopic("accept");
             Check(Store.Run(box=>box.Get(first.id)).status=="used","dashboard done moves selected topic to history");
+            int previous=Store.List().Length;
+            string topic="Build a clean prototype in a separate project";
+            string why="An earlier attempt was set aside. Keep its notes separate from the restart.";
+            Store.Run(box=>box.Propose("more","chat-A","restart","Harbor",topic,why,"Harbor Archive"));
+            Store.Run(box=>box.Propose("more","chat-A","restart","Harbor",topic,why,"Harbor Archive"));
+            Store.Run(box=>box.Propose("more","chat-A","path","Harbor Archive","Review the original project's folder reference",
+                "The project name and folder label differ. Verify before proposing any changes.",null));
+            Store.Run(box=>box.Propose("more","chat-B","tour","Island Atlas","Plan the new user walkthrough",
+                "The setup guide shipped. The walkthrough is still listed as planned.",null));
+            var suggestions=Store.Run(box=>box.Alerts());
+            Check(suggestions.Length==3 && Store.List().Length==previous,"staging and retries leave queue untouched");
+            view.ShowAlerts();
+            Check(view.Controls.Cast<System.Windows.Forms.Control>().Count(c=>c.Visible)==2,
+                "only alerts and the navigation rail are visible in review mode");
+            using (var bmp=new System.Drawing.Bitmap(view.Width,view.Height)) {
+                view.DrawToBitmap(bmp,new System.Drawing.Rectangle(0,0,view.Width,view.Height));
+                bmp.Save(Path.Combine(Environment.GetEnvironmentVariable("NTWT_TEST_HOME"),"alerts-preview.png"));
+            }
+            view.DecideSelected(true);
+            view.DecideSelected(true);
+            var added=Store.List().Single(r=>r.text==topic);
+            Check(added.project=="Harbor" && added.context.Contains("Harbor Archive") &&
+                Store.List().Length==previous+1 && Store.Run(box=>box.Alerts()).Length==2,
+                "Add preserves a soft reference without merging or double-adding");
+            view.ShowAlerts();
+            view.DecideSelected(false);
+            Store.Run(box=>box.Propose("another","chat-A","path","Harbor Archive","Review the original project's folder reference",why,null));
+            Check(Store.Run(box=>box.Alerts()).Length==1 && Store.List().Length==previous+1,
+                "Ignore survives re-analysis across sessions and adds nothing");
+            bool denied=false;
+            try {Store.Run(box=>box.Decide(suggestions[1].id,true));} catch(ReminderInputException){denied=true;}
+            Check(denied,"a stale Add cannot override Ignore");
+            string hint=Hook("UserPromptSubmit","more","continue");
+            Check(hint.Contains("1 added and 1 ignored") && !hint.Contains("Harbor") &&
+                !Hook("UserPromptSubmit","more","continue").Contains("get_review_results"),
+                "originating prompt gets one content-free summary");
+            string result=Store.Json.Serialize(Store.Run(box=>box.Decisions("more",0)));
+            Check(result.Contains(added.id) && result.Contains("ignored") && !result.Contains("Harbor") &&
+                !Store.Json.Serialize(Store.Run(box=>box.Decisions("another",0))).Contains(added.id),
+                "decision receipts persist, exclude topic prose and stay session scoped");
+            Store.Run(box=>box.Propose("more","chat-C","duplicate","Harbor",topic,why,null));
+            string duplicate=Store.Run(box=>box.Alerts()).Last().id;
+            denied=false;
+            try {Store.Run(box=>box.Decide(duplicate,true));} catch(ReminderInputException){denied=true;}
+            Check(denied && Store.Run(box=>box.Get(added.id)).revision==added.revision,
+                "a duplicate alert cannot renew or reset an existing topic");
             view.Close();
         }
         startup["session_id"]="separate";

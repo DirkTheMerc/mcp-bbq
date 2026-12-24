@@ -31,7 +31,7 @@ foreach ($rel in $files) {
 }
 [IO.File]::Copy("$PSScriptRoot\marketplace.json","$stage\.agents\plugins\marketplace.json",$false)
 $csc = "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-$sources = foreach ($file in 'Program','Store','Db','Queue','Mcp','Hooks','Window','Alarm','Projects','Dashboard') {
+$sources = foreach ($file in 'Program','Store','Db','Queue','Mcp','Hooks','Window','Alarm','Projects','Dashboard','Review','Alerts') {
     $path = "$PSScriptRoot\src\$file.cs"
     Assert-Plain $path
     $path

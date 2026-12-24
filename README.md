@@ -27,6 +27,14 @@ Ask **“Analyze my Codex chats for unfinished work”** for a read-only review.
 
 BBQ provides short instructions at MCP initialization and a read-only `get_chat_analysis_guide` tool. Neither can access chats. A host without a history connector can review excerpts you choose to share. History review consumes model context, so start with a project or a few recent chats. The assistant can misread intent, miss later decisions or overlook duplicates. Review suggestions before saving. The local dashboard remains available without chat analysis.
 
+### Review suggestions in Alerts
+
+For a read-only conversation preview, ask to analyze chats. To stage suggestions, ask **“Put the suggestions in dashboard alerts.”** The assistant proposes a short topic, reason, destination, source chat identifier and optional related project. These are saved locally, separate from active reminders. A mismatch between a project label and a folder should prompt a question before either identity is assumed. An earlier attempt can stay separate from a fresh start. A related project is a contextual note and never redirects a folder.
+
+Open the bell in the dashboard. **Add to BBQ** creates one reminder. **Ignore** suppresses the same source, idea key and destination in future reviews. Reworded suggestions with different keys may still recur. Ignored proposals remain in the local database. No decision changes a file or starts a task. Recheck existing reminders if a duplicate is blocked.
+
+The host can call `propose_review_alert` and `get_review_results`. The originating session gets an aggregate hint on its next eligible prompt. The model can read durable receipts by session and sequence. This is not a live push to a running model. Session IDs are routing information, not proof of identity. Decisions are made in the local UI. Existing MCP write tools remain separate and depend on user intent and host permissions.
+
 ## Open the dashboard
 
 Say **“Show me the BBQ dashboard”** in a local Codex chat or CLI with the plugin enabled. The model can call `open_dashboard` with no arguments. Its response carries just a launch flag. It cannot tell whether the window appeared. To skip model calls entirely, run the executable with the `dashboard` argument on the same Windows desktop.

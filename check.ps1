@@ -138,6 +138,14 @@ $null=Invoke-Hook review '' startup
 $analysis=Invoke-Hook review 'Analyze my Codex chats for unfinished work'
 Confirm-Check ($analysis.Contains('get_chat_analysis_guide') -and !$analysis.Contains('Offer:') -and !$analysis.Contains('Legacy topic')) 'explicit analysis request takes priority over reminder menu'
 Confirm-Check (!(Invoke-Hook review 'For example, please analyze my chats.').Contains('get_chat_analysis_guide')) 'mere example cannot trigger review'
+$proposal=@{session='review';source='chat-X';key='walkthrough';project='Example';text='Plan a tour';reason='Still marked planned.'}
+$summaryBefore=Invoke-Tool get_queue_summary @{}
+$alert=Invoke-Tool propose_review_alert $proposal
+$again=Invoke-Tool propose_review_alert $proposal
+$decisions=Invoke-Tool get_review_results @{session='review'}
+Confirm-Check ($alert.created -and !$again.created -and $again.alert -eq $alert.alert -and $decisions.decisions.Count -eq 0 -and (Invoke-Tool get_queue_summary @{}).total -eq $summaryBefore.total) 'MCP suggestions stay separate from the active queue'
+$null=Invoke-Tool propose_review_alert ($proposal+@{decision='added'}) -expectError
+Confirm-Check (!($tools.name -contains 'decide_review_alert') -and $guide.steps[3].Contains('mismatch')) 'guide requires clarification and proposal API rejects spoofed clicks'
 $open=$tools | Where-Object name -eq open_dashboard
 Confirm-Check ($open.name -eq 'open_dashboard' -and !$open.annotations.readOnlyHint -and !$open.inputSchema.additionalProperties -and $open.inputSchema.properties.Count -eq 0) 'discover dashboard without file or command parameters'
 $null=Invoke-Tool open_dashboard @{path='not-permitted'} -expectError
@@ -157,6 +165,7 @@ if ($LASTEXITCODE -ne 0) {throw 'Queue checks failed.'}
 & $test $fixture dashboard
 if ($LASTEXITCODE -ne 0) {throw 'Dashboard checks failed.'}
 Copy-Item -LiteralPath "$fixture\dashboard-inbox\dashboard-preview.png" -Destination "$stage\dashboard-preview.png"
+Copy-Item -LiteralPath "$fixture\dashboard-inbox\alerts-preview.png" -Destination "$stage\alerts-preview.png"
 } finally {
     $dir = Get-Item -LiteralPath $fixture -Force
     if ($dir.Name -match '^bbq-check-[a-f0-9]{32}$' -and $dir.FullName -eq $fixture -and
@@ -166,7 +175,7 @@ Copy-Item -LiteralPath "$fixture\dashboard-inbox\dashboard-preview.png" -Destina
             if (!(Test-Path -LiteralPath $folder)) {continue}
             $item = Get-Item -LiteralPath $folder -Force
             if ($item.LinkType -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {continue}
-            foreach ($name in @('inbox.json','inbox.lock','bbq.sqlite3','bbq.sqlite3-journal','dashboard-preview.png')) {
+            foreach ($name in @('inbox.json','inbox.lock','bbq.sqlite3','bbq.sqlite3-journal','dashboard-preview.png','alerts-preview.png')) {
                 $file = Join-Path $folder $name
                 if (Test-Path -LiteralPath $file -PathType Leaf) {Remove-Item -LiteralPath $file}
             }

@@ -6,7 +6,7 @@ using System.Linq;
 using System.Windows.Forms;
 
 // Native local view. Neither launching it nor navigating it needs a model read.
-internal sealed class Dashboard : Form {
+internal sealed partial class Dashboard : Form {
     internal static ProcessStartInfo LaunchCommand() {
         return new ProcessStartInfo(Application.ExecutablePath,"dashboard") {
             UseShellExecute=false, CreateNoWindow=true
@@ -104,11 +104,12 @@ internal sealed class Dashboard : Form {
         projects.DrawItem+=DrawProject;
         projects.SelectedIndexChanged+=delegate {
             if (loading || projects.SelectedIndex<0) return;
+            review.Visible=false;
             filter=projects.SelectedIndex==0 ? null : groups[projects.SelectedIndex-1].project;
             Reload(null);
         };
-        Put(rail,projects,12,173,212,410,Across|AnchorStyles.Bottom);
-        history=Act(rail,"View history",16,608,204,Foot,delegate {past=!past;Reload(null);},Hex("283D54"),Color.White);
+        Put(rail,projects,12,173,212,364,Across|AnchorStyles.Bottom);
+        history=Act(rail,"View history",16,608,204,Foot,delegate {review.Visible=false;past=!past;Reload(null);},Hex("283D54"),Color.White);
         Caption(rail,"LOCAL  /  THIS PC",24,670,190,32,9,Hex("B8C8DB"),true,Foot);
 
         heading=Caption(this,"All projects",266,18,535,54,22,Ink,true,Across);
@@ -152,6 +153,7 @@ internal sealed class Dashboard : Form {
         delay=Act(this,"Snooze 2h",852,626,118,RightFoot,delegate{UpdateTopic("snooze");},Color.White,Ink);
         finish=Act(this,"Done",981,626,129,RightFoot,delegate{UpdateTopic(past ? "restore":"accept");},Blue,Color.White);
         info=Caption(this,"",269,678,840,30,9,Muted,false,Foot|AnchorStyles.Right);
+        SetupAlerts();
         Activated+=delegate{Reload(ChosenId());};
         FormClosed+=delegate{debounce.Dispose();};
         ResumeLayout(true);
@@ -201,6 +203,7 @@ internal sealed class Dashboard : Form {
         rows.BeginUpdate();
         try {
             var data=Store.Run(box=>new {
+                alertCount=(long)box.db.Rows("SELECT count(*) FROM review_alerts a WHERE NOT EXISTS (SELECT 1 FROM review_decisions d WHERE d.alert=a.id)")[0][0],
                 groups=box.db.Rows("SELECT label,(SELECT count(*) FROM items WHERE project_id=pid AND status='pending') FROM projects ORDER BY label")
                     .Select(r=>new ProjectCount {project=(string)r[0],count=(long)r[1]}).ToArray(),
                 loose=(long)box.db.Rows("SELECT count(*) FROM items WHERE status='pending' AND project_id IS NULL")[0][0],
@@ -210,6 +213,7 @@ internal sealed class Dashboard : Form {
                     filter==null?new object[]{query.Text,DateTime.UtcNow.Ticks}:new object[]{box.ProjectId(filter,null,false),query.Text,DateTime.UtcNow.Ticks})
                     .Select(Inbox.FromRow).ToArray()
             });
+            ShowCount(data.alertCount);
             groups=data.groups.Concat(new[]{new ProjectCount {project=Inbox.Loose,count=data.loose}}).ToArray();
             projects.Items.Clear();
             projects.Items.Add("All projects");
@@ -222,12 +226,12 @@ internal sealed class Dashboard : Form {
             int count=data.topics.Length;
             summary.Text=String.Format("{0} {1}     /     {2} pending overall     /     {3} uncategorized",count,past?"in history":"in view",groups.Sum(x=>x.count),data.loose);
             if (count!=0) rows.SelectedIndex=Math.Max(0,Array.FindIndex(data.topics,x=>x.id==select));
-            empty.Visible=count==0;
+            empty.Visible=!review.Visible && count==0;
             empty.Text=query.Text.Length>0?"No matching topics.":past?"No history in this view.":"Nothing pending here. Add a topic to get started.";
             info.Text="Copy a reference to bring just the selected topic into chat or the CLI.";
         } catch {
             rows.Items.Clear();
-            empty.Visible=true;
+            empty.Visible=!review.Visible;
             summary.Text="";
             empty.Text="Could not load the local queue. Refresh to retry.";
             info.Text="No change confirmed.";
@@ -242,7 +246,7 @@ internal sealed class Dashboard : Form {
     void Inspect() {
         var r=Chosen;
         copy.Enabled=move.Enabled=finish.Enabled=delay.Enabled=archive.Enabled=r!=null;
-        delay.Visible=archive.Visible=!past;
+        delay.Visible=archive.Visible=!review.Visible && !past;
         finish.Text=past?"Restore":"Done";
         detail.Text=r==null?"":r.text+(String.IsNullOrEmpty(r.context)?"":Environment.NewLine+r.context);
     }
