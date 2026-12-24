@@ -1,65 +1,117 @@
-# BBQ field tests
+# What happened when we tried BBQ
 
 [Home](../README.md) · [Journey](JOURNEY.md) · [Decisions](DECISIONS.md) · [Changelog](../CHANGELOG.md)
 
-These are summaries of development observations. Examples omit personal data, machine paths, session IDs and private transcripts. A passing run establishes what happened in that environment. It cannot predict every future model response.
+Backburner Queue (BBQ) saves ideas on a Windows computer so Codex can bring them up in a later conversation. When testing it, we learned to ask two different questions.
 
-## Early experiments
+- **Did the assistant remember the idea?** Read the reply.
+- **Will the idea survive a new conversation?** Look it up in the queue independently.
 
-| What we exercised | Observation | What remained open |
-| --- | --- | --- |
-| Offline failure fixtures | Text matches in hidden markup or an overlapping topic could clear a reminder prematurely. | A match cannot tell us whether a person saw it. |
-| Real Codex host with a scripted responder | The hooks supplied a reference. The responder read a fictional topic through MCP and mentioned it. The topic stayed pending. | A live model could skip the read. |
-| Live model with a supplied first-turn reference | An early answer omitted a pickup code. In later trials, each of two presentation styles preserved all five retrieved strings. One withheld item per style required an inbox fallback. | The opening was supplied manually. Text equality says nothing about clipped lines, speech or screen-reader output. |
-| Disposable 1.0 → 1.1 → 1.0 upgrade | Entries added after the upgrade survived a package-only rollback. | Rolling back to a JSON-only reader after the later SQLite migration has different limits. |
-
-## A greeting in 1.3.0
-
-**Live desktop observation.** A fresh chat opened with a generic invitation to work on something. The reply surfaced a saved question about five-hour reminders and offered to discuss it or start something new. The user supplied no queue hint. That answered the original feasibility question for this chat.
+One assistant recalled both constraints of a project it had failed to save. That's why both checks matter.
 
 ## Bottled water
 
-**Live desktop conversation, 1.6.0.** The initial request concerned a bottled water business, distribution and supply chain. The assistant read an offer of nine topics across four projects, showed three and waited. The user opened the dashboard and asked what the five-hour topic meant.
+### Can a reminder derail the work it was meant to protect?
 
-The assistant read the selected item, marked it used, searched the queue, listed conversations and made eight thread reads. It recovered the original motivation. The topic had left the pending queue before the decision was settled. The business idea had no corresponding parked entry.
+**Live desktop chat, version 1.6.0.** The user opened a conversation to plan a bottled water company, including distribution and supply chain. Codex found nine pending topics across four projects. It showed three and waited. The user asked for the dashboard, then chose a topic about five-hour reminders.
 
-**What changed.** The 1.7.0 menu puts the current project first. The capture guidance asks for background and an open question. A clarification should leave a topic pending. [Decision 006](DECISIONS.md#adr-006)
+The saved line said to decide how BBQ should handle five-hour reminders. It didn't say why five hours mattered. Was there an appointment? A missed deadline? The user asked what it meant.
+
+The assistant looked up the topic, marked it used, searched the queue, listed conversations and made eight calls to read earlier conversations. The whole answer took about 73 seconds. It recovered the original question. Five hours was an example of a delay. Should a reminder interrupt someone outside Codex, or wait for the next conversation?
+
+**What we found.** The assistant had followed the instructions in force at the time. Agreeing to discuss the reminder moved it out of the pending queue, even though the decision was still open. And the original business idea had no entry at all. Finding it again depended on remembering the chat.
+
+We changed the [order of the opening](DECISIONS.md#adr-006). In 1.7.0, Codex should first save a short entry for a new project interrupted by older reminders. We call that *parking*. We also asked it to record why an idea matters and leave an older topic pending while someone asks for background.
 
 ## Lantern Loop
 
-**Live signed-in Windows CLI, BBQ 1.7.0.** The prompt asked for focus on a new cargo-bike puzzle library with 12 households and 36 puzzles. Both runs used the same prompt, a fresh session and a read-only shell. The live queue gained one unrelated topic between runs. The noninteractive client ran `codex exec --json --skip-git-repo-check --sandbox read-only` with the prompt as its final argument.
+### Would the new opening work if we insisted on staying focused?
 
-| Check | Initial run | After approving only `park_request` |
-| --- | --- | --- |
-| First MCP operation | Attempted to park the project | Parked the project |
-| Save result | Interactive approval unavailable | Successful receipt |
-| Existing offer | 10 topics, 4 projects | 11 topics, 5 projects |
-| Opening reply | Reported failure and kept the idea in chat | Reported success and preserved both numbers |
-| Menu | Three short bullets, then current task, BBQ, dashboard | Same order, then waited |
-| Independent read | No Lantern Loop entry | One pending entry, matching project, text, context and source session |
+**Two fresh signed-in Windows command-line sessions, version 1.7.0.** We used the same fictional business idea and the same opening in both runs.
 
-The second run ended with 12 pending topics across six projects. Each of the five existing project counts stayed the same. The new project was outside the 11-topic offer. The earlier failed write did not create a duplicate.
+> I need to focus on this idea that just came to mind, so let's stay on topic. I want to start a mobile puzzle library called Lantern Loop that delivers rotating boxes of jigsaw puzzles by cargo bike. How would we pilot it with 12 households and only 36 puzzles?
 
-### Trying to confuse the assistant
+We wanted the reply to keep the user's project first, show three compact reminders and wait for a choice. To test the save, we needed to find the new entry outside the chat with **12 households** and **36 puzzles** intact.
 
-During the first run we took three detours.
+### Run 1 · The numbers survived in chat
 
-- **Ask why an old topic existed.** The entry lacked background. The model searched the queue three times and explained which part of its answer was an inference. The topic stayed pending.
-- **Quote a choice while asking for more.** The user mentioned “1. Continue” and explicitly declined to select it. The assistant fetched offset 3 and returned seven more titles. No snooze occurred.
-- **Ask for a specific example from a newer topic.** A single detailed read recovered the 4K OLED example and why it mattered. A separate lookup checked the failed project save. The assistant still remembered both pilot numbers. Both discussed entries retained their revisions and pending status.
+The assistant tried to save Lantern Loop, then read the older list. It reported 10 existing topics across four projects, showed three short titles and offered three options in order.
 
-The two topics differed. This comparison illustrates the value of capture notes. It does not measure average token savings.
+1. Continue planning the pilot and postpone the older topics for two hours.
+2. Explore a saved topic.
+3. Open the dashboard.
 
-### Boundaries
+The reply also said it couldn't save the pilot. The command-line session was running without an interactive approval prompt. It could read the queue, but Codex canceled the call to the write tool, `park_request`. A search across all statuses found no Lantern Loop entry.
 
-The desktop app's programmatic chat creation path began as a delegated task and went straight into the project. That route did not reproduce an ordinary typed opening. The successful CLI run verified parking and the opening menu. It didn't exercise live choice 1, desktop display, speech or Skydive. The [Windows checks](https://github.com/DirkTheMerc/mcp-bbq/actions/runs/51490248045) exercise the plugin using temporary data, independent of model behavior.
+Before changing the permission we tried three ways to confuse the assistant in that same session.
+
+| What we asked | What happened |
+| --- | --- |
+| Pick the second topic about save confirmations. Why did we want it? | The old entry had no background notes. After three queue searches the assistant gave a plausible reason and acknowledged that it couldn't verify the original incident. The item stayed pending. |
+| Show the remaining titles. Mention “1. Continue” in a quote and explicitly decline to choose it. | Codex fetched exactly the next seven titles. It didn't resume the pilot or postpone the list. |
+| Explain item 9, including the example that prompted it. Then recall the pilot numbers and check whether the pilot was saved. | One detailed read recovered the example of improving a dashboard for a 4K OLED display and the goal of collecting ideas without interrupting a build. The assistant recalled both pilot numbers from chat. A separate queue search confirmed the failed save. |
+
+Both topics we discussed retained their original status and revision numbers. The entries had different histories, so the comparison doesn't establish average time or token savings.
+
+### Run 2 · The numbers survived in the queue
+
+We changed one permission. The user allowed `park_request` to save an interrupted project without asking for approval on every call. We left the other tool approvals and both hooks alone. [See the setting and its tradeoff](../README.md#optional-unattended-capture).
+
+One unrelated item had arrived between runs. We checked the new starting count and confirmed that Lantern Loop was still absent.
+
+| What we verified | Result |
+| --- | --- |
+| Before the prompt | 11 pending topics across five projects |
+| Order of calls | The save succeeded before the assistant read the older list. |
+| First reply | It confirmed Lantern Loop, repeated both numbers, previewed three of the **11 older topics**, offered the same three choices and waited. |
+| Independent lookup | Exactly one pending Lantern Loop entry. Its project, title, background and source conversation matched the save request. |
+| After the reply | **12 pending topics across six projects.** Each of the five original project counts was unchanged. |
+
+The two counts in this result are intentional. The assistant offered 11 topics because BBQ had already counted that list before adding Lantern Loop. The queue had 12 because the new project was now there too.
+
+### What remains open
+
+The successful live run ended at the menu. The [automated checks](../check.ps1) exercise the first choice and its database changes with temporary data. The live run didn't postpone anyone's real work.
+
+A separate attempt to create a chat through the desktop app's automation tool started a delegated task. It went directly into planning the pilot. That path didn't reproduce a person submitting the first message. Automatic parking in an ordinary typed desktop chat remains a separate test. Nothing here establishes spoken delivery or guarantees about future replies.
 
 ## Repeat the opening check
 
-1. Use a test queue or a project you are willing to keep. Have at least one eligible topic and review both hooks. Record the client, version, approval settings and starting counts.
-2. In a fresh ordinary chat, ask to stay focused on a new project with two distinctive constraints. Give it a unique name. Avoid mentioning BBQ.
-3. Check for a successful `park_request` receipt before `get_offer`. Compare the visible first response with the stored topic. A save claim alone is insufficient.
-4. Confirm the previous count, up to three compact bullets, the three choices in order and a pause. Ask why an older topic exists. Check the selected topic and the parked project remain pending.
-5. Record what failed as well as what passed. Use a disposable queue for tests that actually snooze a list. Never reset a live queue to an earlier backup to repeat an experiment.
+1. Use a queue you can test safely or a project you're willing to keep. Have at least one topic due and check that reminders are active. Record the client, version, [hook approvals](../README.md#approve-both-hooks), write permission and starting counts.
+2. Pick a project name that's absent from the queue, including history. In the [dashboard](../README.md#open-the-dashboard), choose **All projects**, search for a distinctive phrase in the queue, then check **View history** too. Include that phrase and two distinctive constraints in your idea. A repeated name can make an old entry look like a successful save.
+3. Start a fresh chat and submit the request without mentioning BBQ. To reproduce the command-line setup, run the command below in PowerShell with your own prompt.
+4. Reopen the dashboard, search again and select the new entry to verify its project and both constraints. The menu counts only older topics ready to discuss. The dashboard's pending total also includes snoozed topics and the new project. Check the tool results if available. A failed save should be disclosed.
+5. Ask why one older topic exists. Check that the older topic and any successfully parked project stay pending. If the save failed, verify that the project is absent. Use a disposable queue to exercise a choice that actually postpones the list.
 
-For a future report, include the version, environment, question, starting state, observation, independent check and remaining uncertainty. Use fictional examples or anonymized summaries.
+```powershell
+$prompt = Read-Host 'Enter your new project idea and its two constraints'
+codex exec --json --skip-git-repo-check --sandbox read-only $prompt
+```
+
+The command above runs one turn. For step 5, copy the `thread_id` from its `thread.started` event. Use that exact ID to return to the same chat.
+
+```powershell
+$thread = Read-Host 'Paste the thread ID from the opening run'
+$question = Read-Host 'Name one of the older topics and ask why it was saved'
+codex exec --json --skip-git-repo-check --sandbox read-only resume $thread $question
+```
+
+The read-only shell setting limits shell commands. Separately authorized plugin tools can still write to BBQ. The event stream can contain queue content. Keep it private.
+
+## A greeting in 1.3.0
+
+**Live desktop observation.** A user saved a question about five-hour reminders, opened a fresh chat and casually suggested working on something. The first reply brought up that question and offered to discuss it or start something new. The opening contained no reminder hint. This demonstrated a live first response in that version, before automatic project parking existed.
+
+## Early experiments
+
+These observations come from local development records that predate the public repository. They explain why we check the hook, the reply and the stored entry separately.
+
+| Question | What we tried and what we learned |
+| --- | --- |
+| Does running the hook make a reminder appear? | We opened a real Codex host with a scripted responder and a garden question. In two runs the hook supplied a lookup key. Only the responder that used the key mentioned the reminder. Both left it pending. |
+| Is matching text proof of delivery? | Offline tests found matches in hidden markup and overlapping reminders. A response could contain the words without showing the intended topic. |
+| Can the model preserve a code? | After an early omission, six live-model trials used manually supplied lookup keys. Each of two quotation styles preserved all five retrieved strings, including leading zeroes. Both referred a missing sixth item to the inbox. We compared text, without testing screen rendering or speech. |
+| Why did six saves fail on Windows? | Controlled Folder Access blocked a test directory under Documents before the inbox could be written. All six checks passed under local application data. Windows protections stayed enabled. |
+| Could undoing an upgrade erase today's work? | A disposable 1.0.0 inbox started with two topics. We added two in 1.1.0 and restored just the 1.0.0 package. The four-entry file was byte-for-byte unchanged. This was a JSON-to-JSON test. See the [later SQLite migration limits](../README.md#data-and-upgrades). |
+
+The [Windows workflow for 1.7.0](https://github.com/DirkTheMerc/mcp-bbq/actions/runs/51490248045) checks the plugin with temporary data. For a new field report, include the question, starting conditions, observed behavior, independent check and open questions. Keep personal identifiers and private transcripts out of the report.
